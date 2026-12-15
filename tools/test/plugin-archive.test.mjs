@@ -171,13 +171,13 @@ test('archive URL parser accepts only HTTPS GitHub Release URLs for peer-v<semve
   }
   assert.equal(
     parseArchiveReleaseUrl(
-      'http://github.com/corrabora/peer-skills-and-workflows/releases/download/v0.1.0/peer-v0.1.0.zip',
+      'http://github.com/corrobora-io/peer-skills-and-workflows/releases/download/v0.1.0/peer-v0.1.0.zip',
     ),
     null,
   );
   assert.equal(
     parseArchiveReleaseUrl(
-      'https://github.com/corrabora/peer-skills-and-workflows/releases/download/v0.1.0/peer-v0.2.0.zip',
+      'https://github.com/corrobora-io/peer-skills-and-workflows/releases/download/v0.1.0/peer-v0.2.0.zip',
     ),
     null,
   );

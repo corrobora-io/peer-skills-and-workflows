@@ -42,14 +42,14 @@ model matched to what each engine's marketplace supports:
   for Codex here).
 
 ```sh
-claude plugin marketplace add https://github.com/corrabora/peer-skills-and-workflows.git
+claude plugin marketplace add https://github.com/corrobora-io/peer-skills-and-workflows.git
 claude plugin install peer@peer
 
-codex plugin marketplace add https://github.com/corrabora/peer-skills-and-workflows.git
+codex plugin marketplace add https://github.com/corrobora-io/peer-skills-and-workflows.git
 codex plugin add peer@peer
 
 # Antigravity: install from a cloned checkout's generated payload
-git clone https://github.com/corrabora/peer-skills-and-workflows.git
+git clone https://github.com/corrobora-io/peer-skills-and-workflows.git
 cd peer-skills-and-workflows
 agy plugin install ./plugins/peer
 ```
@@ -78,7 +78,7 @@ and invalidate Codex hook approval. Linked development installations still use
 the authoring checkout. Run authoring and verification commands from that
 checkout; onward links in the packaged README and this installation guide to
 tests, quality profiles and authoring documentation refer to the
-[source repository](https://github.com/corrabora/peer-skills-and-workflows).
+[source repository](https://github.com/corrobora-io/peer-skills-and-workflows).
 
 Start a new session after installing or updating. Select a packaged skill as
 `/peer:<skill>` in Claude Code, `$peer:<skill>` in Codex, or by skill name in

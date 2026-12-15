@@ -108,15 +108,15 @@ Peer skills, succession and supervised workers use Orca's installed
 Install the `peer` plugin:
 
 ```sh
-claude plugin marketplace add https://github.com/corrabora/peer-skills-and-workflows.git
+claude plugin marketplace add https://github.com/corrobora-io/peer-skills-and-workflows.git
 claude plugin install peer@peer
 
-codex plugin marketplace add https://github.com/corrabora/peer-skills-and-workflows.git
+codex plugin marketplace add https://github.com/corrobora-io/peer-skills-and-workflows.git
 codex plugin add peer@peer
 
 # Antigravity: clone the repository and install from the generated payload
 # (or download and verify peer-v<version>.zip from GitHub Releases; see docs/installation.md)
-git clone https://github.com/corrabora/peer-skills-and-workflows.git
+git clone https://github.com/corrobora-io/peer-skills-and-workflows.git
 cd peer-skills-and-workflows
 agy plugin install ./plugins/peer
 ```

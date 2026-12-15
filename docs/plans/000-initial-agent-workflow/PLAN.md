@@ -111,7 +111,7 @@ committed separately.
 
 - Planning owner: this file.
 - Quality selection: the installed quality profiles in `.quality/`, selecting
-  Corrabora Defaults 1.0.0, which inherits Core Qualities 1.0.0 and Software
+  Corrobora Defaults 1.0.0, which inherits Core Qualities 1.0.0 and Software
   Engineering 1.0.0. The coordinator partitions their governing clauses into
   the four review sets for each run, as `workflow/REVIEW.md` describes; no
   local guidance is added to any set.
