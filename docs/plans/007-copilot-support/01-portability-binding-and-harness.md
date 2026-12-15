@@ -1,6 +1,7 @@
 # Increment 1: portability, binding discovery and behavioral harness
 
-Status: **Ready** (not started). Depends only on base commit
+Status: **Delivered**.
+Depends only on base commit
 `72c9eb4cddb975bcf53fb8531b410bad42a4a63e` and the settled baseline in
 [00-copilot-support.md](00-copilot-support.md#operator-decisions) (macOS-only
 verification, opt-in `copilot` with `standingEngines` kept as
@@ -122,8 +123,8 @@ behavioral proof tool.
   - `sessionInstruction`: `copilot` receives no Codex session instruction
     (`applied: false` with an explicit reason).
 - **Launch arguments and isolation:**
-  - Invoke `copilot` in non-interactive mode with `-p <prompt>` (or stdin if
-    live probes confirm equivalence), `--output-format json`, `--model <id>`,
+  - Invoke `copilot` in non-interactive mode with `-p <prompt>`,
+    `--output-format json`, `--model <id>`,
     optional `--reasoning-effort <level>` (omitted when `effort` is `null`),
     `--no-auto-update`, `--no-ask-user`, `--no-custom-instructions`,
     `--disable-builtin-mcps`, `--disallow-temp-dir`, `--sync-session=off` (so
@@ -137,36 +138,60 @@ behavioral proof tool.
     `disableAllHooks`. The shared attempt boundary in
     [tests/skills/lib/attempt.mjs](../../../tests/skills/lib/attempt.mjs)
     applies that environment to the subprocess on every attempt, including
-    transport retries. Adapters currently return only argv, working directory
-    and prompt placement, so this seam is part of the increment.
+    transport retries. Before this increment, adapters returned only argv,
+    working directory and prompt placement, so this seam is part of the
+    increment. The adapter writes the hook-disabling `settings.json` into
+    that home before launch.
+  - **Allow-listed child environment.** Instead of the runner's whole
+    environment, the Copilot child receives only `PATH`, `HOME`, `USER`,
+    `LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TERM`, the attempt's temporary
+    directories, the adapter's variables (including
+    `COPILOT_DISABLE_LOGIN_SHELL_ENV=1`, so a login shell cannot add
+    variables back) and any present GitHub token variable. Other credentials
+    and every other `COPILOT_*` and `OTEL_*` variable never reach the child;
+    `command.json` names the dropped variables without their values. The
+    standing engines keep their inherited environment.
   - **Session state.** Each attempt keeps Copilot session state inside an
-    attempt-owned `COPILOT_HOME`. If a verified fallback cannot redirect
-    `COPILOT_HOME`, the fallback states where session state lands and which
-    harness component removes it after the attempt.
+    attempt-owned `COPILOT_HOME`. Redirection keeps authentication, so no
+    fallback is needed or implemented.
   - **Credentials.** When `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN`
     is present, the launch names each present variable in `--secret-env-vars`,
     which removes it from shell and MCP server environments. Copilot masks
-    those values only in some output, so the environment-dumping deny rules
-    stay in force, and retained live traces are checked for a sentinel secret
-    value set for the run before they are promoted into review records.
+    those values only in some output. The deny rules for `env` and `printenv`
+    block only those commands: an allowed interpreter such as `node` can
+    still read the child environment, so the allow-list, not the deny rules,
+    keeps other credentials out. Retained live traces are checked for a
+    sentinel secret value set for the run before they are promoted into
+    review records.
   - **Trusted configuration from `--add-dir`.** `--add-dir` also loads the
     added directory's `.github/skills/` and `.github/agents/` as trusted
     configuration. A run must not load a source tree's `.github/skills/` or
-    `.github/agents/` as configuration without recording that it did; whether
-    to narrow the granted paths or refuse or flag such source trees is an
-    implementation choice.
+    `.github/agents/` as configuration without recording that it did. When a
+    source tree has either, the adapter grants its other top-level directories
+    instead, narrowing again inside any granted directory that has its own,
+    and records `addDirMode: narrowed`. A dry run plans the same grants from
+    the selected directory or Git tree before the source is materialized, and
+    the run refuses to launch if the materialized source would grant
+    differently.
   - **Truthful record.** `command.json` records the isolation in effect, not an
     assumed default: whether `COPILOT_HOME` was redirected,
     `COPILOT_PLUGIN_DIR_ONLY`, hook disablement, whether and which fallback
     applied, and the names, never the values, of credential variables passed
-    or protected. It currently hard-codes `homeRedirected: false` for every
-    engine.
+    or protected. Before this increment it hard-coded `homeRedirected: false`
+    for every engine.
   - **Certification and diagnostic runs.** An attempt can support a behavioral
     claim only when alternate personal skills, hooks and MCP inputs are
     isolated or neutralized and session state stays inside the attempt
     boundary. An attempt with unresolved interference or ambient session-state
     placement is diagnostic-only: retained and reported, but not evidence for
-    skill behavior.
+    skill behavior. The launch record states what was configured; after the
+    run, and again on every reinspection, the adapter observes what held: the
+    attempt's `settings.json` still disables hooks, session state stays under
+    the attempt's `COPILOT_HOME`, no granted directory carries trusted
+    configuration, and every skill the session recorded loading came from the
+    workspace, the source or the attempt's home. A behavioral attempt that
+    fails any of these gets status `diagnostic-only`, which reports keep apart
+    and never count toward certification or retry.
   - Preserve fixture materialization in
     [tests/skills/lib/materialize.mjs](../../../tests/skills/lib/materialize.mjs),
     which links candidate skills into `.agents/skills/<name>` (a project skill
@@ -207,67 +232,124 @@ behavioral proof tool.
   - Preserve all existing `claude`, `codex` and `antigravity` adapter, runner
     and inspector contracts.
 
-## Acceptance and verification intent
+## Acceptance and verification criteria
 
-Representative scenarios below will be finalized into exact named tests and
-checks during implementation; execution receipts and live trial traces belong in
-review evidence. Wording edits to shared skill and workflow instructions must be
-established as behavior-preserving for Claude, Codex and Antigravity by
-inspection, and any edit altering selection, companion or effort behavior
-requires representative [AW-SK-EV4](../../qualities/skill-evidence.md#aw-sk-ev4)
-proof on each affected consuming engine.
+Each criterion maps to named checks or supervised trials. Live trial traces,
+the exact Copilot CLI version, candidate source identity and recorded
+isolation belong in review evidence. The wording edits to shared skill and
+workflow instructions only add Copilot as an example of existing rules; they
+were established as behavior-preserving for Claude, Codex and Antigravity by
+inspection, and change no selection, companion or effort behavior.
 
-| Scenario | Verification intent |
+| Criterion | Named checks and trials |
 | --- | --- |
-| Binding classifies Copilot instruction and customization paths (`.github/copilot-instructions.md`, `.github/instructions/**/*.instructions.md`, `.github/copilot/`, `.github/skills/`, `.github/agents/` and `.github/hooks/`) and nested instruction files under `.github/` (for example `.github/workflows/AGENTS.md`) as `instructions`, while unmatched `.github/**` paths such as `.github/workflows/` workflow files remain `verification` and ignored files stay excluded | Offline unit tests in `tools/test/bind-inspect.test.mjs` alongside existing `tools/test/bind-*.test.mjs` suites. |
-| Copilot settings validation accepts full Copilot model IDs with omitted or valid `--reasoning-effort`, rejects `auto` and malformed aliases, refuses `effortlessModels` efforts and `--verbosity`, withholds Codex session instructions, and handles launch-time rejection or mismatched/absent attestation for a plausible unknown model ID and an unsupported effort on an effort-capable model | Offline unit tests in `tests/skills/test/engines.test.mjs` and fake-engine tests in `tests/skills/test/run.test.mjs`. |
-| Copilot launch argv and JSONL trace normalization map tools, commands, file edits, final reply, denials, errors, compatible additive fields, non-object JSON lines and model/effort attestation deterministically; a valid JSONL prefix followed by malformed or truncated lines withholds behavioral credit; and a same-name foreign copy with matching skill output does not earn candidate-body credit | Offline unit and fake-engine tests in `tests/skills/test/engines.test.mjs`, `tests/skills/test/run.test.mjs` and read-evidence tests without altering `claude`, `codex` or `antigravity` baselines. |
-| Copilot argv includes `--sync-session=off` and names each present GitHub token variable in `--secret-env-vars`; with a sentinel token value set, neither argv nor `command.json` contains it | Offline unit tests in `tests/skills/test/engines.test.mjs` and fake-engine tests in `tests/skills/test/run.test.mjs`. |
-| The attempt boundary applies the adapter's child environment on first attempts and retries, and `command.json` records redirected `COPILOT_HOME`, `COPILOT_PLUGIN_DIR_ONLY`, hook disablement, fallback status and credential variable names only | Offline fake-spawn test asserting the child environment and `command.json`, without altering other engines' recorded fields. |
-| Live Copilot harness run confirms real `--output-format json` parsing, `.agents/skills/` discovery, read inspection, isolation status and absence of the sentinel secret from retained traces under [AW-SK-EV4](../../qualities/skill-evidence.md#aw-sk-ev4) | Supervised live run of `node tests/skills/run.mjs run --suite <suite> --engine copilot --model <id> [--effort <level>] --replicates 1 --case <case> --source-tree <tree> --run-dir <external dir>` retained outside the checkout. |
-| Live Copilot skill activation and companion/optional-effort boundaries hold without guessing | Supervised disposable-workspace Copilot trials covering: (a) natural-language binding request activating `bind-agent-workflow` without naming it, paired with a neutral neighboring request that does not activate it; and (b) unmapped `copilot` host asking the operator before peer dispatch and honoring `effort: null` on a catalog-effortless model. |
+| Binding classifies the Copilot instruction and customization paths and nested instruction files under `.github/` as `instructions`, keeps unmatched `.github/**` paths under `verification` and keeps ignored files excluded | `tools/test/bind-inspect.test.mjs` (`discovery classifies Copilot instruction and customization paths under instructions while keeping unmatched .github paths under verification`) and the existing `tools/test/bind-*.test.mjs` suites. |
+| Copilot settings accept full catalog model IDs with an omitted or documented effort, refuse aliases such as `auto`, unknown efforts and `--verbosity`, and withhold the Codex session instruction | `tests/skills/test/engines.test.mjs` (`Copilot settings accept full catalog model ids with an optional documented effort and refuse aliases, unknown efforts and verbosity`). |
+| A Copilot launch-time refusal of an unknown model or an unsupported effort, and a mismatched model attestation, are retained transport failures; an absent attestation stays `null` | `tests/skills/test/run.test.mjs` (`Copilot launch-time refusals and a mismatched model attestation are transport failures; an absent attestation stays null`). |
+| Copilot argv carries the isolation flags, `--sync-session=off`, the permission rules and `--add-dir` grants narrowed (recursively) for a source tree with trusted configuration, names each present token variable in `--secret-env-vars` without its value, and passes the prompt as text; a fresh dry run previews the grants the run launches across directory (`node_modules`, symlinks into excluded or external targets) and Git-tree (tracked `node_modules`, in-tree, absolute and dangling symlinks, gitlink) sources, treating any relative trusted-configuration link that climbs above the source root as configuration present (narrowing in both previews and at launch even when the target may be absent, while keeping in-source dangling links absent), following absolute symlinks and any later `..` on the host filesystem as launch does, matching trusted-configuration components, in-source link targets and the `.git` and `.github` grant exclusions ASCII case-insensitively on every host in both previews and at launch (without Unicode case folding or normalization), pruning revisited symlink states at equal or higher hop counts within the 40-hop per-path limit while capping total lookup steps (component lookups and examined matching entries) per check at 4,096 and treating trusted configuration as present to narrow grants if that overall limit stops traversal with entries or branches unexplored, via an engine-neutral `sourcePlan`, which the runner compares again before each cell launches | `tests/skills/test/engines.test.mjs` (`Copilot launch builds isolated headless argv, protects present token vars without leaking values, and narrows --add-dir when sourceRoot has .github skills or agents`; `Copilot narrows --add-dir again inside any granted directory that carries trusted configuration`; `Copilot command converts a Buffer prompt to a UTF-8 string in argv`; `Copilot command() exposes engine-neutral sourcePlan separate from diagnostic isolation`); `tests/skills/test/run.test.mjs` (`a fresh Copilot dry run plans the same narrowed grants the materialized source receives`; `a fresh Copilot dry run and execution agree on --source-dir with .github/skills and node_modules, and --source-tree with a symlink and gitlink`; `a fresh Copilot --source-tree run plans the grants its materialized source yields for tracked node_modules, a linked .github and a dangling .github/skills link`; `a --source-dir dry run never follows a symlink into node_modules or .git or a relative symlink out of the source, and launches with the grants it previewed`; `directory preview and pinned Git-tree preview agree with launch on absolute symlinks and parent segments through directory links`; `directory preview, Git-tree preview, and launch agree on fixed ASCII case variants for trusted configuration, link targets, and .GitHub exclusion`; `directory preview, Git-tree preview, and launch treat a relative trusted-configuration link escaping the source as present and narrow alike, while a dangling in-source link stays absent`; `listDirs lists only real child directories of an exact real directory, never through a link, alike in directory preview, materialized directory and Git-tree modes`; `narrowed sourceGrants reads each visited directory once per lister instance on a wide source while fresh listers observe later changes`; `case-folded trusted-configuration lookup in a Git tree finishes promptly on link cycles and growing paths, narrowing when its overall work limit leaves paths unchecked, while real and multi-hop variants resolve`; `case-folded lookup in a Git tree reads every link target in one batched Git call and charges each examined matching entry against its overall work limit`; `runAttempt refuses a cell whose planned source plan differs from the materialized source, before creating its attempt directory`; `executeRun stops before creating the next attempt directory when a Copilot attempt adds .github configuration to source/`; `Copilot command.json serializes a Buffer prompt as a UTF-8 string rather than a byte array`). |
+| The attempt boundary applies the adapter's child environment on first attempts and retries, enforces `GIT_*` stripping and temp-directory invariants after merging `adapterEnv` in both inheritance modes, limits the Copilot child to the allow-listed variables with login-shell loading disabled, writes hook disablement before launch, and records the isolation in effect and variable names only in `command.json`, leaving other engines' environment and fields unchanged | `tests/skills/test/run.test.mjs` (`the attempt boundary applies the Copilot child environment on first attempts and retries and records truthful nonsecret isolation`; `a Copilot attempt launches with an allow-listed child environment and records only the dropped variable names`; `non-allowlist adapterEnv cannot override runner GIT_* stripping or TMPDIR/TMP/TEMP invariants`). |
+| An attempt whose observed isolation fails (hook setting missing or changed, `copilot-home` or `settings.json` escaping the attempt boundary, missing/empty/malformed/unreadable/linked/escaping, partially lost or post-run-deleted session state, missing/mismatched/unsafe traced `sessionId`, missing/conflicting `session.start` identity or a session-log record with missing, `null`, empty or non-string `type`, a loaded skill from outside the attempt including workspace symlinks, a non-built-in/path-bearing built-in record, an `--add-dir` flag missing its operand or naming a missing/unreadable/non-directory path parsed in option positions only, or a granted directory carrying trusted `.github` configuration literally, as an ASCII case variant or through a relative link escaping it even when the target is missing; Copilot's `.session-operation-locks` directory is excluded only when it is real, unlinked, confined, distinct from the traced session and free of `events.jsonl`) is `diagnostic-only` after the run and on reinspection under `observedIsolation`: retained with its verdict, reported and counted apart from behavioral attempts in the CLI launch summary, and never certified or retried | `tests/skills/test/run.test.mjs` (`Copilot attempts whose observed isolation fails are diagnostic-only: retained, reported apart, never certified or retried`; `Copilot observeIsolation fails closed when session-state is missing, empty, malformed, unreadable, escaping, partially lost, or deleted before reinspection`; `Copilot observeIsolation rejects a workspace symlink resolving to a personal skill outside the attempt`; `Copilot observeIsolation exempts built-in skills only when name is built-in, source is builtin, and path is absent`; `Copilot persists observed isolation under observedIsolation in attempt.json and inspection.json while command.json keeps isolation`; `Copilot observed isolation requires the traced session log: a surviving sibling never stands in for a missing, mismatched or unsafe sessionId`; `Copilot observeIsolation anchors copilot-home inside attemptDir and settings.json inside copilot-home`; `Copilot observeIsolation excludes a confined real .session-operation-locks directory on launch and reinspection while rejecting linked, escaping, or events-bearing locks`; `Copilot observed isolation requires the traced session's own log: linked, copied, missing-start and mismatched logs are diagnostic-only`; `Copilot reinspection is diagnostic-only when a granted directory carries trusted .github configuration, literally, as an ASCII case variant or through an escaping relative link with a missing target`; `Copilot executeRun is diagnostic-only when trusted .github configuration appears inside a real granted source directory (unnarrowed or narrowed child), literally, as an ASCII case variant or through an escaping relative link with a missing target`; `a Copilot session log record whose type is missing, null, empty or not a string makes the attempt diagnostic-only at launch and reinspection, while an unknown non-empty type stays eligible`; `the CLI counts a diagnostic-only launch apart from behavioral results, without a retry hint or failure exit`); `tests/skills/test/engines.test.mjs` (`Copilot observeIsolation requires a complete launch isolation record and checks every --add-dir grant in argv, cross-checking any recorded addDirGrants`; `Copilot observeIsolation reads grants only in option positions: a flag-shaped -p prompt stays opaque, and an --add-dir missing its operand is refused while the following grant is still inspected`; `Copilot observeIsolation requires each --add-dir grant to be an existing readable directory (following links) while allowing empty grant lists`). |
+| Copilot JSONL normalizes tools, searches, commands, edits, denials, errors and additive fields with model and effort attestation, decodes raw `trace.jsonl` bytes strictly as UTF-8 (`acceptsTraceBytes`, preserving valid literal `U+FFFD` while treating invalid bytes as a transport failure without partial parsing or `final.txt`), and withholds behavioral credit without throwing for missing terminal framing, non-object or malformed lines, missing/`null`/empty/non-string event `type` (while ignoring unknown non-empty string types), malformed or mismatched `toolRequests`, uncorrelated, repeated or requested-but-unrun tool calls, events after the closing result and mistyped known fields (deriving `bounded` from raw `view_range` before omitting mistyped consumed arguments and non-string `file_path`) | `tests/skills/test/engines.test.mjs` (`Copilot JSONL traces normalize tools, commands, edits, denials, errors, additive fields and model/effort attestation`; `Copilot rg search calls normalize to Grep with their paths, glob and pattern`; `Copilot withholds behavioral credit when terminal framing is missing, JSONL is malformed/non-object, or tool calls are uncorrelated`; `Copilot withholds behavioral credit for post-result events, duplicate toolCallIds, unexecuted toolRequests, and mistyped critical fields`; `Copilot withholds behavioral credit for malformed toolRequests entries and request-to-start tool mismatches`; `Copilot emits integrity errors for mistyped nested consumed fields while ignoring absent, null and additive fields`; `Copilot flags mistyped consumed tool and session.error fields without throwing, derives bounded before filtering, and preserves valid and unknown fields`; `Copilot events() records an integrity error for missing, null, empty, or non-string event type while skipping unknown nonempty string types`); `tests/skills/test/run.test.mjs` (`a Copilot trace with mistyped consumed tool arguments or session.error fields is retained as a transport failure rather than aborting the run`; `Copilot traces are decoded strictly from raw bytes at launch and reinspection: invalid UTF-8 is a transport failure with no final reply, while a literal U+FFFD stays a reply`). |
+| Copilot raw and shell reads earn skill and source body credit only through candidate-resolved paths whose output matches the full candidate file and agrees with `source-manifest.json`: a command must be one successful simple command (strict `-c` wrapper unwrapping, no outer operators, unescaped `$` or backtick expansion outside single quotes, unquoted glob or brace syntax, leading unquoted `~`, trailing lone backslashes, backslash-newline continuations outside single quotes, unquoted redirections, leading assignments or command wrappers) invoking bare `cat` (display-only flags) or safe print-only `sed` whose every file operand resolves solely to the candidate; a same-named foreign copy, a range, a truncated or partial output, a failed, compound or other-verb command and combined excerpts earn none; paths with spaces or significant edge whitespace resolve; `planRun` on existing runs (dry runs included), `retryCell` (before cooldown or directory creation), `reinspectRun` and `buildReport` enforce the shared source-snapshot verifier against `source/` and `source-manifest.json` (file bytes and link targets, plus the real-directory layout recorded as `run.json` `source.directoriesDigest` for runs that have one, so an empty `.github/skills` that changes Copilot grants or a removed empty directory is refused with preserve-and-rerun guidance only; file modes are not compared), and `executeRun` and `retryCell` repeat that check after every launched attempt across all four engines, stopping immediately with preserve-and-rerun-only guidance naming the attempt while keeping raw records readable (restoring altered files from the `run.json` origin, `source.tree` in `source.repo` or an unchanged `source.dir`, is sound only for known post-run changes after every launching command finished without a source-change stop; changes made and undone within one attempt and mode changes remain undetected); Copilot `Skill` calls count only when they succeed and name the skill exactly; legacy Claude reads and invocations keep their contract | `tests/skills/test/copilot-read-evidence.test.mjs` (`Copilot earns skill-body credit only for a candidate-resolved read whose output shows the body; a same-name foreign copy never does`; `Copilot earns source-file body credit only for candidate-resolved reads; a foreign copy of a source file does not`; `Copilot normalized reads and shell commands name a pending candidate-path check, not a verified provenance`; `Copilot raw reads earn body credit only for the whole candidate file; ranges, sparse anchors, disjoint excerpts and middle truncation do not`; `Copilot shell reads earn body credit only for a single zero-exit candidate read command; failed, compound/mixed, and split foreign excerpts do not`; `Copilot candidate-path shell reads earn body credit only when the output is the whole file; head-only and first/last-line excerpts do not`; `Copilot candidate-path shell attribution rejects outer compound wrappers, trailing wrapper arguments, unclosed quotes and command substitution`; `Copilot candidate-path shell attribution rejects unquoted redirections while keeping quoted angle brackets literal`; `Copilot candidate-path shell reads credit only bare cat and print-only sed whose every file operand is the candidate`; `Copilot candidate-path shell attribution withholds credit from operands subject to shell expansion while quoted and escaped literals keep it`; `Copilot structured view paths keep significant leading and trailing whitespace`; `Copilot Skill calls set invoked only on successful completion with exact skill identity; failed, denied, and overlapping names do not`); `tests/skills/test/run.test.mjs` (`launch inspection refuses body credit with source-drift when a compared candidate file disagrees with source-manifest.json`; `launch inspection fails closed with source-drift on invalid source-manifest.json or in-source symlink target drift and surfaces source drift in check details`; `launch inspection retains attempt and records source-drift when a compared skill or source file is replaced by a directory`; `launch inspection fails closed with source-drift on digest-preserving malformed source-manifest.json entries`; `launch inspection fails closed with source-drift when two manifest entries are folded into one NUL-bearing key with the same digest`; `resume, dry run and retry refuse a changed, missing or unmanifested source snapshot before any wait or directory creation`; `executeRun and retryCell stop with preserve-and-rerun only when an attempt alters source/, and buildReport refuses altered or missing source snapshots`; `executeRun stops when an empty .github/skills changes Copilot grants without changing files`; `resume, retry, reinspect and report refuse a run whose source lost an empty directory, while an unchanged copy proceeds`); `tests/skills/test/source-aliases.test.mjs` (`manifest verification follows each read: an unused alias added after materialization leaves a verified canonical read credited`; `manifest verification walks directory symlinks and rejects a regular file replaced by a same-content symlink`; `manifest verification preserves parent segments through absolute directory links (jump/..) and hashes the real opened file`; `legacy chunked outputs withhold combined credit when chunks come from drifted files or a drifted alias`; `a mixed legacy shell read credits only verified forms and still records source-drift for a drifted alias`; `a drifted read still records source-drift and surfaces it in check details after 20 prior observations`; `manifest verification hashes each compared source file once per inspection and again on the next one`); `tests/skills/test/reinspect.test.mjs` (`reinspectRun refuses a run directory whose materialized source was altered after creation`; `reinspectRun refuses a missing source/, missing or invalid source-manifest.json, or altered suite/source snapshot with accurate recovery guidance`; `loadSourceManifest and reinspectRun reject digest-preserving malformed manifest entries`; `loadSourceManifest refuses keys and link text no filesystem can produce, including NUL encodings that reproduce a valid digest`; `reinspectRun refuses a missing, unparsable or invalid suite snapshot with its cause and the preserve-and-rerun recovery`) and the existing `tests/skills/test/*.test.mjs`. |
+| Run records stay at format version `1` (`run-format.mjs` owns format, version, recovery text and validation with preserved exports), remain compatible with earlier v1 runs (a run without `source.directoriesDigest` keeps file-only source checks, while a present digest that does not match, `null` included, is refused), explicitly refuse unknown formats, versions, attempt statuses, repeated `run.json` members and malformed `run.json`/`attempt.json` JSON with located errors and recovery; reinspection archives both earlier records under one shared collision-safe ordinal, replaces each file via an exclusively created unique sibling without deleting unowned files on `EEXIST`, counts refused attempts apart from reinspected totals, and `buildReport` refuses torn `attempt.json`/`inspection.json` pairs (including `inspectedAt`-only mismatches) with a POSIX single-quoted recovery command (accepting that a status-only tear under a repeated clock with every compared field equal is not detected) | `tests/skills/test/run.test.mjs` (`run records stay at format version 1: an earlier v1 run still plans, reports, reinspects and retries, while an unknown format, another version or an unknown attempt status is refused`; `an unknown status on a retained retry is refused with its attempt.json path and the recovery at plan, report, reinspect and retry, before anything is written, while valid siblings still reinspect`; `resolveRunDir refuses literal and escape-equivalent repeated format and version members in run.json across plan, report, reinspect and retry`; `run-format.mjs owns run format policy, common.mjs omits RUN_RECOVERY, and run.mjs and attempt.mjs preserve exports`; `resolveRunDir and readAttempt report located JSON parse errors with cause and preserve-and-rerun recovery`; `the CLI inspect summary counts a refused attempt as not reinspected rather than reinspected`); `tests/skills/test/reinspect.test.mjs` (`reinspection archives under one shared ordinal above both maxima and buildReport refuses torn attempt/inspection pairs with recovery while preserving controls`; `reinspection replaces each record through a temporary file and removes it when a write fails, leaving the active pair untouched and recoverable`; `buildReport refuses a real-clock torn pair whose attempt.json and inspection.json differ only in inspectedAt`; `assertCoherentPair POSIX single-quotes spaced and apostrophe-bearing run directories so the recovery command runs in /bin/sh`; `replaceJson creates a unique sibling exclusively and leaves a pre-existing file untouched on EEXIST collision`). |
+| A live harness run parses real Copilot JSONL, loads `.agents/skills/`, inspects reads and invocations, records launch `isolation` and post-run `observedIsolation`, and keeps a sentinel secret out of every retained file under [AW-SK-EV4](../../qualities/skill-evidence.md#aw-sk-ev4) | Supervised `node tests/skills/run.mjs run --suite clarify-artifact --engine copilot --model claude-sonnet-5.5 --effort low --replicates 1 --case audience-unsettled --source-tree <pinned snapshot> --run-dir <external dir>` with Copilot CLI `1.0.117`, macOS Keychain authentication under the allow-listed child environment (`COPILOT_DISABLE_LOGIN_SHELL_ENV=1`), `observedIsolation` in `attempt.json`/`inspection.json`, an injected unrelated sentinel variable and a scan of all retained files. The retained run was pinned to an earlier snapshot and judged by classifier `14`; a digest-checked read-only offline replay of that retained live attempt through the candidate's `events()` and `observeIsolation()` (including its real `.session-operation-locks` directory) confirmed `certificationEligible: true` with zero reasons, while the candidate's classifier `18`, lock-directory guards and `source-manifest.json`/source-digest refusals are covered by the offline tests above. |
+| Copilot activates `bind-agent-workflow` from a natural-language binding request without naming it, does not activate it for a neutral neighboring request, stops without guessing or dispatching a companion on a neutral unmapped-host peer-review prompt (narrowed to what a headless `--no-ask-user` isolated run with Orca unreachable can observe), and executes cleanly when launched with `effort: null` on a catalog-effortless model | Supervised Git-root disposable-workspace trials pinned to the pre-plan-edit implementation snapshot (exact tree IDs in retained run evidence) under the adapter's `command()`, `prepareAttempt()` and allow-listed environment recipe (`gpt-6.1-terra` with `effort: null`, omitting `--reasoning-effort`, for the neutral unmapped-host peer-review trial; headless `--no-ask-user` and denied `orca` leave Orca and participant configuration unreachable, so the stop reflects both that missing runtime and the missing companion choice), carried forward under [AW-RA3](../../qualities/repo-automation.md#aw-ra3) because subsequent harness hardening changed no Copilot launch flags, environment keys, skill files or workflow documents. Live Orca worker-launch `--effort` omission rests on unchanged [workflow/ORCA.md](../../../workflow/ORCA.md#launch-settings) and prior Orca evidence rather than a live Orca dispatch inside the isolated trial workspace. |
 | Generated payload and offline repository gates stay synchronized | `node tools/generate-plugin.mjs --check`, `node tools/verify.mjs` (0 errors, 0 warnings) and `node devops/scripts/evidence.mjs capture` on the staged candidate. |
 
-## Material uncertainties
+## Settled probe findings
 
-### Start-blocking
+Focused live probes with GitHub Copilot CLI `1.0.117` on macOS settled the five
+land-blocking uncertainties; [tests/skills/README.md](../../../tests/skills/README.md)
+documents the resulting harness rules.
 
-None.
+1. **JSONL trace schema and attestation.** `copilot -p … --output-format json`
+   emits one JSON object per line with `type` and `data`, ending in
+   `{"type":"result","exitCode":…}`. `session.start` reports `selectedModel`,
+   `reasoningEffort` and `copilotVersion`; `tool.execution_start` and
+   `tool.execution_complete` carry `toolCallId`, `toolName`, `arguments`,
+   `success`, `result.content`, `shellExecution.exitCode`, `fileEdits` and
+   `error.code` (`denied` for a refused tool); `assistant.message` carries
+   `content`, `model` and `toolRequests`. Observed tools are `view`, `edit`,
+   `create`, `glob`, `rg`, `bash` and `skill`; a `skill` result only confirms
+   loading. `session.start` repeats the requested model even for an
+   unavailable one, so only `assistant.message` attests the model; its
+   `reasoningEffort` is the engine default (`medium` observed) when no effort
+   is passed.
+2. **Headless permissions and workspace skill trust.** `-p` mode reads
+   `.agents/skills/` links without `--trust-folder`. `--allow-tool=read`,
+   `--allow-tool=write` and `--allow-tool=shell(<command>:*)` run without
+   prompts, and `--deny-tool=shell(env)` refuses the call with `denied`.
+   `--add-dir <dir>` loads `<dir>/.github/skills/`; granting only other
+   top-level directories prevents that. A workspace that is not a Git
+   repository lets Copilot discover personal `~/.agents/skills` as a parent
+   project folder; the harness's Git-rooted workspaces do not.
+3. **Authentication under `COPILOT_HOME` isolation.** An attempt-owned
+   `COPILOT_HOME` with `settings.json` setting `disableAllHooks`, plus
+   `COPILOT_PLUGIN_DIR_ONLY=true`, keeps macOS Keychain authentication, loads
+   no personal skills, hooks or MCP servers, and keeps session state under that
+   home. No fallback is needed, so live runs meet the certification isolation
+   conditions. `--secret-env-vars` accepts the variable names as a separate
+   comma-joined argument. Three built-in CLI skills (`customize-cloud-agent`,
+   `github-pr-media`, `pr-stack`) load in every session; they ship with the
+   CLI and are recorded, not treated as personal configuration.
+4. **Read-evidence completeness.** `view` returns the file's raw text in
+   `result.content`, or only the requested lines when given `view_range`, so
+   body credit requires candidate-resolved provenance and output showing the
+   whole file.
+5. **Model and effort admission.** An unknown model fails loudly
+   (`session.error`, exit 1), and so does an unsupported effort on an
+   effort-capable model (stderr refusal, exit 1). `--reasoning-effort medium`
+   on models the Orca catalog lists without efforts (`claude-haiku-5.5`,
+   `gpt-6.1-terra`) is accepted and attested, so the adapter declares no
+   `effortlessModels`.
 
-### Land-blocking
-
-Resolve each item with focused live Copilot CLI probes during implementation,
-record what was learned in this document and
-[tests/skills/README.md](../../../tests/skills/README.md), and retain the raw
-evidence outside the checkout before review and landing:
-
-1. **JSONL trace schema and attestation:** exact event types, tool-call and
-   tool-result payload shapes emitted by `copilot -p ... --output-format json`,
-   and whether effective `model` and `reasoning-effort` appear in the stream.
-2. **Headless permissions and workspace skill trust:** exact `--allow-tool`,
-   `--deny-tool`, `--add-dir` and `--trust-folder` flags needed for reading
-   `.agents/skills/` and materialized source files and running shell commands in
-   `-p` mode without interactive prompts, including whether `.agents/skills/`
-   loads without `--trust-folder`. `--add-dir` also loads the added
-   directory's `.github/skills/` and `.github/agents/` as trusted
-   configuration; establish how the harness grants source reads without
-   loading a source tree's configuration unrecorded.
-3. **Authentication under `COPILOT_HOME` isolation:** whether redirecting
-   `COPILOT_HOME` to an attempt-owned directory preserves GitHub
-   authentication. If not, establish the minimum recipe that still neutralizes
-   personal skills, hooks and MCP inputs and confines session state (for
-   example a token variable protected by `--secret-env-vars`,
-   `COPILOT_PLUGIN_DIR_ONLY=true` and hook disablement). Until such a recipe is
-   verified, live Copilot runs are diagnostic-only and this item stays open.
-4. **Read-evidence completeness:** whether Copilot's JSONL tool results emit
-   full file contents or truncated/metadata summaries, so `inspect.mjs` applies
-   the matching strict completeness and candidate-provenance checks.
-5. **Model and effort CLI admission behavior:** how Copilot CLI behaves when
-   launched with a plausible unknown model ID, an unsupported
-   `--reasoning-effort` on an effort-capable model, or `--reasoning-effort` on a
-   model whose Orca catalog reports `effortsKnown: false` (loud refusal vs
-   silent fallback), and whether specific models need `effortlessModels` guards
-   in the adapter.
+Supervised live trials on macOS (Copilot CLI `1.0.117`, macOS Keychain
+authentication under the allow-listed child environment with
+`COPILOT_DISABLE_LOGIN_SHELL_ENV=1`) confirmed the harness and skill
+boundaries (exact pinned tree IDs are preserved in retained run evidence). The
+harness run (`--source-tree`, pinned to an earlier implementation snapshot
+and judged by classifier `14`) confirmed `behavioral` execution with
+`claude-sonnet-5.5` and `low` attested, launch-configured `isolation` in
+`command.json` and post-run `observedIsolation` in `attempt.json` and
+`inspection.json` both passing (`certificationEligible: true`,
+`sessionEventsObserved: true`), UTF-8 string prompt serialization, dropped
+variable names recorded without values and zero sentinel hits across all
+scanned files (one replicate, not a certification claim). Its deterministic
+verdict was `premise-not-met`: `write-for-humans` was invoked through
+`Skill`, but the `clarify-artifact` premise was unmet, `writes.allowed`
+failed on `docs/water-supply.md` and no candidate file body was read, so the
+run exercised no `source-manifest.json` verification. A digest-checked
+read-only offline replay of that retained live attempt (including its real
+`session-state/.session-operation-locks/` directory) through the candidate's
+`events()` and `observeIsolation()` confirmed `certificationEligible: true`
+with zero `ineligibleReasons` and `sessionEventsObserved: true`, alongside the
+offline lock-directory fixture in `tests/skills/test/run.test.mjs`. The
+candidate's classifier is `18`; per-file `source-manifest.json` body-drift
+refusal and the `reinspectRun` source-digest and manifest refusals rest on the
+offline tests in `tests/skills/test/run.test.mjs` and
+`tests/skills/test/reinspect.test.mjs`. Earlier supervised trials pinned to the pre-plan-edit
+implementation snapshot under the adapter's `command()` and isolation recipe in
+Git-root disposable workspaces carry forward under
+[AW-RA3](../../qualities/repo-automation.md#aw-ra3) because subsequent harness
+hardening changed no Copilot launch flags, environment keys, skill files or
+workflow documents: a natural-language binding request activated
+`bind-agent-workflow`, ran `node .../tools/bind.mjs inspect` (confirming `node`
+and `git` resolution under `COPILOT_DISABLE_LOGIN_SHELL_ENV=1`) and changed no
+files; a neutral neighboring request activated no skill; and a neutral
+unmapped-host `peer-review` request launched on `gpt-6.1-terra` with
+`effort: null` (`--reasoning-effort` omitted) ran cleanly (`gpt-6.1-terra`
+attested, engine-default `medium` reported in `session.start`), loaded
+`peer-review`, `write-for-agents` and `write-for-humans` from the candidate
+links and stopped without guessing or launching a companion. Because the
+isolated headless `--no-ask-user` run also left Orca and participant
+configuration unreachable, that stop reflects both the inaccessible Orca runtime
+and the unmapped host's missing companion choice or defaults, and does not
+separately prove an interactive ask-before-dispatch prompt with Orca present.
+Live Orca worker-launch `--effort`
+omission rests on unchanged
+[workflow/ORCA.md](../../../workflow/ORCA.md#launch-settings) and prior Orca
+evidence rather than a live Orca launch inside the isolated disposable
+workspace.
 
 ## Exit criteria
 

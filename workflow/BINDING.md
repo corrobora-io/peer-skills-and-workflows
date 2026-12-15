@@ -28,7 +28,8 @@ authorized work; they neither weaken a project requirement nor become one for
 other developers. Worker profiles remain execution settings, separate from
 quality-profiles ([ORCA.md](ORCA.md#configuration)).
 
-No adoption step adds root `AGENTS.md`, `CLAUDE.md` or `GEMINI.md` instructions, a
+No adoption step adds root `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` or
+`.github/copilot-instructions.md` instructions, a
 contribution policy, CI integration, a tracked binding page, a shared ignore
 edit or the removal of repository or personal skills. Tracked quality
 configuration and extensions change only through their own authorized

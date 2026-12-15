@@ -99,6 +99,7 @@ const LOCAL_PROBES = [
 const CANDIDATES = [
   ['instructions', /^(?:.*\/)?(?:AGENTS|CLAUDE|GEMINI)\.md$/i],
   ['instructions', /^(?:\.(?:claude|codex|agents|gemini|agent)|_agents|_agent)\/.+/],
+  ['instructions', /^\.github\/(?:copilot-instructions\.md|(?:instructions|copilot|skills|agents|hooks)\/.+)$/],
   [
     'guidance',
     /^(?:README|CONTRIBUTING|CONTRIBUTORS|DEVELOPMENT|DEVELOPING|MAINTAINERS|SECURITY|SUPPORT)(?:\.[^/]+)?$/i,

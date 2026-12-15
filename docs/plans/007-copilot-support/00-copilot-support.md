@@ -1,9 +1,8 @@
 # Plan: GitHub Copilot CLI support
 
-Status: planning only. Increment 1 is **Ready**; Increments 2 and 3 are
-**Scoped**. [Operator decisions](#operator-decisions) states what each
-increment needs. No increment has started, and this plan supplies no execution
-release.
+Status: Increment 1 is **Delivered**; Increments 2 and 3 are **Scoped**.
+[Operator decisions](#operator-decisions) states what each increment needs.
+This plan supplies no execution release.
 
 ## Objective and scope
 
@@ -97,10 +96,11 @@ Observed locally on macOS x64 with GitHub Copilot CLI `1.0.117` and Orca
   (`copilot --help`). Repository hooks live in `.github/hooks/` (below). This
   plan calls the Copilot-specific `.github/` members of this set,
   `copilot-instructions.md`, `instructions/`, `copilot/`, `skills/`, `agents/`
-  and `hooks/`, the **Copilot instruction and customization paths**. Binding
-  discovery in [tools/lib/bind.mjs](../../../tools/lib/bind.mjs) currently
-  files every `.github/` path that no earlier instruction rule matches, such as
-  a nested `AGENTS.md`, under `verification`.
+  and `hooks/`, the **Copilot instruction and customization paths**. Before
+  Increment 1, binding discovery in
+  [tools/lib/bind.mjs](../../../tools/lib/bind.mjs) filed every `.github/`
+  path that no earlier instruction rule matched under `verification`;
+  Increment 1 files these paths under `instructions`.
 - **Plugin manifests.** Loading `plugins/peer` with `--plugin-dir` reads
   `.plugin/plugin.json` first, then `.github/plugin/plugin.json`, then
   `.claude-plugin/plugin.json`; `.antigravity-plugin/` and `.codex-plugin/`
@@ -216,7 +216,7 @@ baseline.
 
 | Increment | Outcome | Readiness and dependencies |
 | --- | --- | --- |
-| [01: portability, binding and behavioral harness](01-portability-binding-and-harness.md) | Copilot instruction and customization paths classified as instructions during binding; documented Copilot host and worker handling under the existing companion and launch rules; an opt-in `--engine copilot` adapter in `tests/skills/` that gives later increments their behavioral proof tool | Ready. Depends only on the base commit and the settled macOS-only, opt-in baseline. |
+| [01: portability, binding and behavioral harness](01-portability-binding-and-harness.md) | Copilot instruction and customization paths classified as instructions during binding; documented Copilot host and worker handling under the existing companion and launch rules; an opt-in `--engine copilot` adapter in `tests/skills/` that gives later increments their behavioral proof tool | Delivered. Depends only on the base commit and the settled macOS-only, opt-in baseline. |
 | 02: native plugin, catalog and linked installer | A Copilot-native manifest in `plugins/peer` that stops Copilot loading the Claude Code manifest and hooks; a Copilot-readable catalog; a `copilot` installer descriptor with detection, `--engine copilot`, skill scope and ownership; installation documentation and verified limits | Scoped. Needs operator decisions 1–3 and Increment 1's harness for proof. |
 | 03: Copilot succession | Root-session observation and original-instruction capture from `events.jsonl`, excluding subagents; session-scoped reminders from plugin hooks and from a linked `$COPILOT_HOME/hooks/` file; Orca transfer to a fresh Copilot successor | Scoped. Builds on Increment 2's hook route. |
 
@@ -260,10 +260,9 @@ the contracts in the ownership table and by
 The Copilot facts above come from the CLI's own help topics and from offline
 `plugin list`, `plugin marketplace add` and `plugin install` runs against
 local copies of `plugins/peer` with an isolated `COPILOT_HOME`. They establish
-manifest and catalog acceptance, not hook execution, trace format, headless
-permissions or session-event content, which need live sessions and are
-assigned to the increments that depend on them. Copilot updates itself by
+manifest and catalog acceptance. Increment 1's live probes settled the trace
+format, headless permissions, isolation and model admission
+([settled probe findings](01-portability-binding-and-harness.md#settled-probe-findings));
+hook execution and session-event content still need live sessions in the
+increments that depend on them. Copilot updates itself by
 default, so every later observation records its CLI version.
-
-Proposed planning commit subject:
-`docs(planning): add GitHub Copilot CLI support plan`

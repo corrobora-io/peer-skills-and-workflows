@@ -6,6 +6,16 @@ set and the plugin can both run successor hooks. Linked skills in
 `~/.agents/skills` also overlap with an installed Antigravity plugin. See
 [Overlap](#overlap).
 
+GitHub Copilot CLI (`copilot`) has no supported installation route yet. Do not
+install `plugins/peer` into Copilot, for example with `--plugin-dir` or from a
+repository path: Copilot falls back to the Claude Code manifest
+(`.claude-plugin/plugin.json`), so it loads Claude Code's manifest and hooks
+and would run them on its own sessions. Copilot already sees skills linked into
+`~/.agents/skills` for Codex or Antigravity when `COPILOT_HOME` is unset, but
+this is not a supported Copilot installation. If you already loaded the plugin,
+stop passing `--plugin-dir`, or find an installed copy with
+`copilot plugin list` and remove it with `copilot plugin uninstall <name>`.
+
 Both modes need Node.js 22 or later. The binding tools require Git 2.31 or
 later; peer work, succession and supervised workers require Orca and its
 installed `orchestration` skill. The YAML and Ajv dependencies ship in
