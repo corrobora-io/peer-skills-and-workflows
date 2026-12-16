@@ -649,7 +649,7 @@ between it and the operator's requested workflow is reported for resolution,
 not hidden by a local override. Workers load this package's skills from the
 resolved workflow source, so no repository or personal skill needs retiring;
 the installer leaves foreign entries intact
-([README](../README.md#install)). If a naming collision prevents reliable
+([installation guide](../docs/installation.md#linked-checkout)). If a naming collision prevents reliable
 invocation, resolve it in the operator's personal setup or report that
 blocker; engine discovery precedence is not guessed and team configuration is
 not changed. Neither adoption nor review asks coworkers to use these skills.

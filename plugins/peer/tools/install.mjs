@@ -155,7 +155,7 @@ export function runInstall(
       if (ok && codexSelected) {
         out.info(`Codex environment from ${instructionPath}`);
         out.info(
-          "Add this top-level setting to ~/.codex/config.toml or a trusted project's .codex/config.toml; preserve any existing developer_instructions. See README.md#codex-environment. Codex session instructions were not changed.",
+          "Add this top-level setting to ~/.codex/config.toml or a trusted project's .codex/config.toml; preserve any existing developer_instructions. See docs/installation.md#codex-environment. Codex session instructions were not changed.",
         );
         out.info(`developer_instructions = ${JSON.stringify(instructions)}`);
       }

@@ -99,7 +99,7 @@ rationale fails the suite. A check whose verdict depends on machine state can
 be registered with `advisory: true`, which reports its failure without
 failing the suite. None is registered here; the dependency security review
 needs the network and stays outside the suite, as its
-[README section](../../README.md#dependency-security) explains.
+[development guide](../development.md#dependency-security) explains.
 
 ## What a new check owes
 

@@ -76,14 +76,13 @@ skills, workflow references and runtime tools without Git metadata. Repository
 inspection can therefore no longer change the installed plugin's Git index
 and invalidate Codex hook approval. Linked development installations still use
 the authoring checkout. Run authoring and verification commands from that
-checkout; onward links in the packaged README and this installation guide to
-tests, quality profiles and authoring documentation refer to the
-[source repository](https://github.com/corrobora-io/peer-skills-and-workflows).
+checkout. The [source repository](https://github.com/corrobora-io/peer-skills-and-workflows)
+contains the tests, quality profiles and contributor guides.
 
 Start a new session after installing or updating. Select a packaged skill as
 `/peer:<skill>` in Claude Code, `$peer:<skill>` in Codex, or by skill name in
 Antigravity; a matching request also selects it automatically. For Codex, add
-the [session instructions](../README.md#codex-environment) yourself, then
+the [session instructions](#codex-environment) yourself, then
 review the plugin's three successor hooks in `/hooks`; installation never
 records hook trust. Without an enabled succession chain, the hooks return
 nothing. The installed Antigravity plugin loads its three successor commands
@@ -313,6 +312,18 @@ and is outside Plan 0006.
 Across checked installs, installed payload digests from `bind.mjs inspect`
 matched the generated payload without claiming its parent repository's commit.
 
+## Codex environment
+
+In either mode, add this top-level `developer_instructions` setting to your
+user `~/.codex/config.toml` or a trusted project's `.codex/config.toml`.
+Preserve any existing instructions and refresh the paragraph when
+[its maintained source](guidance/codex-session-instructions.txt) changes.
+`link` prints the setting; neither mode edits Codex configuration.
+
+```toml
+developer_instructions = "When an unresolved reader, purpose or scope, or a contradiction between the request and its governing source, requires one clarification question, asking it is not a skill-caused pause or block; do not cite a skill solely because you are asking it. Put the question in the reply. A claim one source makes about another stays attributed in the draft when that preserves the requested meaning; it alone creates no choice for the user. Keep existing reporting for actual missing dependencies, unavailable tools and permission or approval blocks."
+```
+
 ## Linked checkout
 
 Run the installer from the checkout you want detected or selected engines to use:
@@ -356,7 +367,7 @@ with exit code `1` before changing any skill links, hook settings or receipts
 Pass all overlapping engines with `--engine`, omit `--engine`, or pass
 `--engine all` to unlink shared skills intentionally.
 
-`writing` installs the seven [writing skills](../README.md#writing-skills).
+`writing` installs the seven [writing skills](skills.md#writing-skills).
 `workflow` installs binding, the peer skills, successor and the four plan roles,
 plus the writing set they depend on. Omit the set to select both.
 `unlink workflow` leaves writing installed; `unlink writing` removes it even
@@ -413,7 +424,7 @@ approval can expose these live shared files to changes unless a permission rule
 or protected path prevents them.
 
 For Codex, also apply the printed session instructions as described in
-[Codex environment](../README.md#codex-environment). `link` prints this setting
+[Codex environment](#codex-environment). `link` prints this setting
 only when `codex` is selected; installation never edits Codex configuration.
 
 ### Successor support hooks
@@ -480,5 +491,5 @@ node tools/generate-vendor.mjs --check    # verify, and compare a fresh regenera
 
 `node tools/install-hooks.mjs` installs this package's Git commit gate, preserving
 other hook arrangements. It is separate from agent support hooks. See
-[Commit gate](../README.md#commit-gate) for checks and
-[conventional-commit guidance](guidance/conventional-commits.md) for message rules.
+[Commit gate](https://github.com/corrobora-io/peer-skills-and-workflows/blob/main/docs/development.md#commit-gate) for checks and
+[conventional-commit guidance](https://github.com/corrobora-io/peer-skills-and-workflows/blob/main/docs/guidance/conventional-commits.md) for message rules.

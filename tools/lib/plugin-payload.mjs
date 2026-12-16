@@ -34,8 +34,11 @@ export const PAYLOAD_PARTS = [
   'workflow',
   'tools',
   'docs/installation.md',
+  'docs/skills.md',
+  'docs/workflows.md',
   'docs/writing-guidance.md',
   'docs/guidance/adr-format.md',
+  'docs/guidance/codex-session-instructions.txt',
   'docs/guidance/glossary-format.md',
   'docs/guidance/record-format-adoption.md',
 ];
