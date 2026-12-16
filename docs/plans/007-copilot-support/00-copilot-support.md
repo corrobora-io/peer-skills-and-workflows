@@ -1,7 +1,7 @@
 # Plan: GitHub Copilot CLI support
 
-Status: Increment 1 is **Delivered**; Increments 2 and 3 are **Scoped**.
-[Operator decisions](#operator-decisions) states what each increment needs.
+Increment 1 is **Delivered**. Increment 2 is **Ready**. Increment 3 is **Scoped**.
+The [operator decisions](#operator-decisions) define the installation routes for Increment 2.
 This plan supplies no execution release.
 
 ## Objective and scope
@@ -82,10 +82,10 @@ Observed locally on macOS x64 with GitHub Copilot CLI `1.0.117` and Orca
   `COPILOT_PLUGIN_DIR_ONLY`, `--no-custom-instructions` and
   `--disable-builtin-mcps`.
 - **Skill discovery.** Copilot reads project skills from `.github/skills/`,
-  `.agents/skills/` and `.claude/skills/`, and personal skills from
-  `$COPILOT_HOME/skills` and, unless `COPILOT_HOME` is set, `~/.agents/skills`.
-  A linked installation for Codex or Antigravity therefore already exposes the
-  skills to Copilot. The first skill found under a name wins.
+  `.agents/skills/` and `.claude/skills/`. Its default personal search
+  includes `~/.copilot/skills` and `~/.agents/skills`, so it can see links
+  created for Codex or Antigravity. With a separate `COPILOT_HOME` it uses
+  `$COPILOT_HOME/skills`. Check the effective provider when names collide.
 - **Instruction and customization paths.** Copilot reads instructions from
   `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude/rules/`,
   `.github/copilot-instructions.md` and
@@ -132,7 +132,9 @@ of the current payload (for example with `--plugin-dir` or from a repository
 path) loads the Claude Code manifest and its hook file. Copilot would then run
 `successor.mjs hook --engine claude` on its own session events and identities.
 Hook execution itself is unobserved because it needs a live session.
-Increment 2 removes the hazard by giving Copilot its own manifest.
+Antigravity also requires a root `hooks.json` in the shared payload.
+Increment 2 must prove that Copilot selects its own manifest and loads
+neither engine's hooks.
 
 ## Governing constraints
 
@@ -156,49 +158,49 @@ Increment 2 removes the hazard by giving Copilot its own manifest.
 
 ## Operator decisions
 
-This section is the single statement of what each increment needs from the
-operator; the choices below are the operator's. Increment 1 needs none of
-them: its baseline is settled as macOS-only verification, with `copilot`
-opt-in in the behavioral harness and `standingEngines` in
-[tests/skills/defaults.json](../../../tests/skills/defaults.json) kept as
-`["claude", "codex"]`. Increment 2 cannot become Ready until decisions 1–3
-are made. Decision 4 applies only when later work proposes to expand that
-baseline.
+Decisions 1–3 set the contract for Increment 2. It retains Increment 1's
+macOS-only verification and opt-in Copilot testing. Decision 4 applies
+only if a later increment proposes to expand that baseline.
 
 1. **Copilot distribution route.**
    [Plan 006: Antigravity support, Increment 2](../006-antigravity-support/02-native-plugin-marketplace-and-installer.md)
    points an engine at the shared release archive when its marketplace
    supports archives, and at `./plugins/peer` otherwise. Copilot CLI
-   `1.0.117` rejects the archive source form, so the choice is between taking
-   that documented `./plugins/peer` route now and waiting for an
-   archive-capable Copilot release. Recommended: a Git-backed Copilot catalog
-   that points at `./plugins/peer`, as Codex has. Like Codex, Copilot then
-   receives unversioned, commit-based updates without the archive's SHA-256
-   digest pinning; an operator identifies the installed copy by
-   `workflowSource.digest` from `bind.mjs inspect`, as
-   [docs/installation.md](../../installation.md) describes. Increment 2
-   should probe whether Copilot's Git URL source accepts a pinned ref or
-   commit.
-2. **Manifest and catalog location.** `.github/plugin/` is specific to Copilot;
-   `.plugin/` is a portable layout that Copilot ranks first and other hosts may
-   also adopt, which could later change what they load. Recommended:
-   `.github/plugin/plugin.json` inside `plugins/peer` and
-   `.github/plugin/marketplace.json` at the repository root.
+   `1.0.117` rejects the archive source form. **Use an unversioned Git-backed
+   marketplace entry with source `./plugins/peer`**, as for Codex. This reuses the
+   generated payload without coupling Copilot to archive publication.
+   The source follows the marketplace checkout. It provides neither an
+   archive digest pin nor a promise of automatic updates.
+
+   A local Git fixture also established a second option. With a
+   `git-subdir` plugin source, Copilot CLI `1.0.117` selected older content
+   by tag (`ref`) and by full commit ID (`sha`) over `file://`. This tests
+   the plugin source, not GitHub transport or marketplace refresh. A release
+   tag can move and depends on tag publication. Pinning an exact commit
+   would require a separate catalog update pointing at an already committed
+   payload and a check that its contents match the intended release.
+   Increment 2 avoids that extra release work. Revisit the route if an
+   immutable revision becomes necessary or Copilot adds verified support
+   for the existing SHA-256-pinned archive format.
+2. **Manifest and catalog location.** Use `.github/plugin/plugin.json`
+   inside `plugins/peer` and `.github/plugin/marketplace.json` at the
+   repository root. The Copilot-specific directory limits the risk of
+   changing what other hosts load if they adopt the higher-priority
+   portable `.plugin/` layout.
 3. **Personal skill scope for linked installs.** With `COPILOT_HOME` unset,
-   Copilot reads the shared `~/.agents/skills` that Codex and Antigravity
-   already use; with it set, Copilot reads only `$COPILOT_HOME/skills`.
-   Recommended: reuse the shared scope, and link into `$COPILOT_HOME/skills`
-   only when `COPILOT_HOME` is set. This does not by itself prevent duplicate
-   copies: the scope a session reads depends on `COPILOT_HOME` when the
-   session runs, not when the link was made, and a Copilot plugin installed
-   from a catalog can provide the same skill names as a linked installation.
-   Increment 2 owns detecting those cases and deciding how overlapping copies
-   are handled.
-4. **Platform scope and certification bar beyond Increment 1.** Recommended:
-   keep the Increment 1 baseline of macOS as the only verified platform and
-   `copilot` outside `standingEngines`, so existing certification bars do not
-   change. Verifying another platform or making `copilot` a standing engine
-   needs this decision before the work that proposes it becomes Ready.
+   Copilot reads both `~/.copilot/skills` and the `~/.agents/skills` shared
+   with Codex and Antigravity. **Link once in the shared directory by
+   default** and use `$COPILOT_HOME/skills` for an explicit
+   absolute home. This avoids a second default copy. It also means a
+   detected Copilot can prevent a Codex-only unlink that would remove
+   shared skills. A dedicated home isolates development only when the
+   session uses that home and its effective sources have been checked.
+   See [Increment 2's overlap and removal rules](02-native-plugin-catalog-and-linked-installer.md#one-active-provider-per-skill).
+4. **Future platform or certification changes.** Keep `standingEngines` in
+   [tests/skills/defaults.json](../../../tests/skills/defaults.json) at
+   `["claude", "codex"]`. Verifying another platform or making `copilot` a
+   standing engine requires an operator decision before the increment
+   proposing that expansion becomes Ready.
 
 ## Ownership boundaries
 
@@ -217,11 +219,13 @@ baseline.
 | Increment | Outcome | Readiness and dependencies |
 | --- | --- | --- |
 | [01: portability, binding and behavioral harness](01-portability-binding-and-harness.md) | Copilot instruction and customization paths classified as instructions during binding; documented Copilot host and worker handling under the existing companion and launch rules; an opt-in `--engine copilot` adapter in `tests/skills/` that gives later increments their behavioral proof tool | Delivered. Depends only on the base commit and the settled macOS-only, opt-in baseline. |
-| 02: native plugin, catalog and linked installer | A Copilot-native manifest in `plugins/peer` that stops Copilot loading the Claude Code manifest and hooks; a Copilot-readable catalog; a `copilot` installer descriptor with detection, `--engine copilot`, skill scope and ownership; installation documentation and verified limits | Scoped. Needs operator decisions 1–3 and Increment 1's harness for proof. |
-| 03: Copilot succession | Root-session observation and original-instruction capture from `events.jsonl`, excluding subagents; session-scoped reminders from plugin hooks and from a linked `$COPILOT_HOME/hooks/` file; Orca transfer to a fresh Copilot successor | Scoped. Builds on Increment 2's hook route. |
+| [02: native plugin, catalog and linked installer](02-native-plugin-catalog-and-linked-installer.md) | Install, update, inspect and remove Peer through Copilot's marketplace or a linked checkout. Keep other engines' hooks out of Copilot sessions. | Ready. Builds on Increment 1. Native installation and hook isolation need proof before landing. |
+| 03: Copilot succession | Root-session observation and original-instruction capture from `events.jsonl`, excluding subagents; session-scoped reminders from plugin hooks and from a linked `$COPILOT_HOME/hooks/` file; Orca transfer to a fresh Copilot successor | Scoped. Adds Copilot hooks to Increment 2's isolated installation routes. |
 
 The sequence may split or merge as implementation teaches more; the overview
 is updated in the same commit.
+
+Proposed planning commit — `docs(planning): prepare Copilot plugin and linked installation for implementation`
 
 ## Whole-plan acceptance
 
@@ -239,7 +243,7 @@ is updated in the same commit.
 4. `node tests/skills/run.mjs` runs suites with `--engine copilot` and inspects
    their traces deterministically; standing certification bars are unchanged.
 5. Copilot installs the package from its own manifest and catalog without
-   loading Claude Code hooks, and Claude Code, Codex and Antigravity loading,
+   loading Claude Code or Antigravity hooks, and Claude Code, Codex and Antigravity loading,
    catalogs and hook isolation are unchanged.
 6. `successor` observes and transfers a Copilot root session with original
    instructions intact, and delivers reminders in plugin and linked modes.
@@ -250,8 +254,9 @@ is updated in the same commit.
 
 ## Governing sources and evidence limits
 
-This plan was written against commit
-`72c9eb4cddb975bcf53fb8531b410bad42a4a63e`. Maintained behavior is owned by
+The original baseline was
+`72c9eb4cddb975bcf53fb8531b410bad42a4a63e`. Increment 2 builds on
+`c9f5db3171653372c7fe55eb7563d3c04cc099ce`. Maintained behavior is owned by
 the contracts in the ownership table and by
 [PLAN-GUIDANCE.md](../../../PLAN-GUIDANCE.md); implementation uses the
 [selected quality profiles](../../../.quality/config.json) and the
@@ -259,8 +264,8 @@ the contracts in the ownership table and by
 
 The Copilot facts above come from the CLI's own help topics and from offline
 `plugin list`, `plugin marketplace add` and `plugin install` runs against
-local copies of `plugins/peer` with an isolated `COPILOT_HOME`. They establish
-manifest and catalog acceptance. Increment 1's live probes settled the trace
+local plugin copies and Git fixtures with an isolated `COPILOT_HOME`. They
+establish local manifest, catalog and source selection behavior. Increment 1's live probes settled the trace
 format, headless permissions, isolation and model admission
 ([settled probe findings](01-portability-binding-and-harness.md#settled-probe-findings));
 hook execution and session-event content still need live sessions in the
