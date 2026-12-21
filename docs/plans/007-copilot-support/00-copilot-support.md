@@ -1,6 +1,7 @@
 # Plan: GitHub Copilot CLI support
 
-Increments 1 and 2 are **Delivered**. Increment 3 is **Scoped**.
+Increments 1 and 2 are **Delivered**.
+[Increment 3](03-copilot-succession.md) is **Ready**.
 The [operator decisions](#operator-decisions) defined the installation routes for Increment 2.
 This plan supplies no execution release.
 
@@ -130,7 +131,11 @@ Observed locally on macOS x64 with GitHub Copilot CLI `1.0.117` and Orca
   `$COPILOT_HOME/session-state/<session-id>/` with an `events.jsonl` event log,
   `workspace.yaml` and `checkpoints/`; compaction saves a checkpoint. Shell
   commands receive `COPILOT_AGENT_SESSION_ID`, and hook input for a subagent's
-  tool call carries its agent and parent-agent identifiers.
+  tool call carries its agent and parent-agent identifiers. Logs retained from
+  Increments 1 and 2 show one `user.message` per submitted prompt, with the
+  typed text separate from the text sent to the model, and one
+  `assistant.turn_start` per model step
+  ([what retained sessions establish](03-copilot-succession.md#what-retained-sessions-establish)).
 
 ### Hook isolation
 
@@ -230,12 +235,12 @@ only if a later increment proposes to expand that baseline.
 | --- | --- | --- |
 | [01: portability, binding and behavioral harness](01-portability-binding-and-harness.md) | Copilot instruction and customization paths classified as instructions during binding; documented Copilot host and worker handling under the existing companion and launch rules; an opt-in `--engine copilot` adapter in `tests/skills/` that gives later increments their behavioral proof tool | Delivered. Depends only on the base commit and the settled macOS-only, opt-in baseline. |
 | [02: native plugin, catalog and linked installer](02-native-plugin-catalog-and-linked-installer.md) | Install, update, inspect and remove Peer through Copilot's marketplace or a linked checkout. Keep other engines' hooks out of Copilot sessions. | Delivered. Builds on Increment 1. Native installation, updates, hook registration and isolation, and actual provider selection observed on Copilot CLI `1.0.117`. |
-| 03: Copilot succession | Root-session observation and original-instruction capture from `events.jsonl`, excluding subagents; session-scoped reminders from plugin hooks and from a linked `$COPILOT_HOME/hooks/` file; Orca transfer to a fresh Copilot successor | Scoped. Adds Copilot hooks to Increment 2's isolated installation routes, replacing the empty `hooks/copilot.json`. |
+| [03: Copilot succession](03-copilot-succession.md) | Root-session observation and original-instruction capture from `events.jsonl`, excluding subagents; session-scoped reminders from plugin hooks and from a linked `$COPILOT_HOME/hooks/` file; Orca transfer to a fresh Copilot successor | Ready. Builds on Increment 2 and replaces its empty `hooks/copilot.json`. Compaction, steering, subagent, resume and hook-output behavior need live Copilot sessions before landing. |
 
 The sequence may split or merge as implementation teaches more; the overview
 is updated in the same commit.
 
-Proposed planning commit — `docs(planning): prepare Copilot plugin and linked installation for implementation`
+Proposed planning commit — `docs(planning): prepare Copilot succession for implementation`
 
 ## Whole-plan acceptance
 
@@ -267,7 +272,8 @@ Proposed planning commit — `docs(planning): prepare Copilot plugin and linked 
 The original baseline was
 `72c9eb4cddb975bcf53fb8531b410bad42a4a63e`. Increment 2 was planned on
 `c9f5db3171653372c7fe55eb7563d3c04cc099ce` and implemented on
-`5da074d8b54962bb2fcd9766bb60ef40806e3f42`. Maintained behavior is owned by
+`5da074d8b54962bb2fcd9766bb60ef40806e3f42`. Increment 3 was planned on
+`5fdc03ee220c4952459f4af2c22397aaf1878b8f`. Maintained behavior is owned by
 the contracts in the ownership table and by
 [PLAN-GUIDANCE.md](../../../PLAN-GUIDANCE.md); implementation uses the
 [selected quality profiles](../../../.quality/config.json) and the
@@ -282,5 +288,9 @@ format, headless permissions, isolation and model admission
 Increment 2's live sessions observed plugin and linked loading, updates and
 hook execution
 ([delivered evidence](02-native-plugin-catalog-and-linked-installer.md#delivered-evidence)).
-Session-event content for succession still needs live sessions in Increment 3. Copilot updates itself by
-default, so every later observation records its CLI version.
+The logs those sessions left settle the root prompt and model-step
+records Increment 3 relies on. Compaction, steering, subagent, resume and hook-output behavior
+still need live sessions
+([Increment 3 uncertainties](03-copilot-succession.md#uncertainties)).
+Copilot updates itself by default, so every later observation records its CLI
+version.
