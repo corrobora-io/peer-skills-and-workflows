@@ -6,15 +6,12 @@ set and the plugin can both run successor hooks. Linked skills in
 `~/.agents/skills` also overlap with an installed Antigravity plugin. See
 [Overlap](#overlap).
 
-GitHub Copilot CLI (`copilot`) has no supported installation route yet. Do not
-install `plugins/peer` into Copilot, for example with `--plugin-dir` or from a
-repository path: Copilot falls back to the Claude Code manifest
-(`.claude-plugin/plugin.json`), so it loads Claude Code's manifest and hooks
-and would run them on its own sessions. Copilot already sees skills linked into
-`~/.agents/skills` for Codex or Antigravity when `COPILOT_HOME` is unset, but
-this is not a supported Copilot installation. If you already loaded the plugin,
-stop passing `--plugin-dir`, or find an installed copy with
-`copilot plugin list` and remove it with `copilot plugin uninstall <name>`.
+GitHub Copilot CLI (`copilot`) installs the plugin from its own Git-backed
+catalog or uses linked skills, on macOS. With `COPILOT_HOME` unset, Copilot
+shares `~/.agents/skills` with Codex and Antigravity. Peer installs no Copilot
+hooks, so succession does not run in Copilot sessions yet. A copy loaded before
+Copilot had its own manifest could run Claude Code's hooks; replace it as
+[Retire an older Copilot copy](#retire-an-older-copilot-copy) describes.
 
 Both modes need Node.js 22 or later. The binding tools require Git 2.31 or
 later; peer work, succession and supervised workers require Orca and its
@@ -40,6 +37,11 @@ model matched to what each engine's marketplace supports:
 - **Codex** (`.agents/plugins/marketplace.json`) selects the Git-backed
   `./plugins/peer` payload directly (archive marketplace sources are not used
   for Codex here).
+- **GitHub Copilot CLI** (`.github/plugin/marketplace.json`) also selects the
+  Git-backed `./plugins/peer` payload, because its catalog does not accept the
+  archive source form. The entry and the payload's Copilot manifest
+  (`.github/plugin/plugin.json`) carry no version: the installed copy follows
+  the marketplace checkout, without an archive digest pin.
 
 ```sh
 claude plugin marketplace add https://github.com/corrobora-io/peer-skills-and-workflows.git
@@ -47,6 +49,9 @@ claude plugin install peer@peer
 
 codex plugin marketplace add https://github.com/corrobora-io/peer-skills-and-workflows.git
 codex plugin add peer@peer
+
+copilot plugin marketplace add https://github.com/corrobora-io/peer-skills-and-workflows.git
+copilot plugin install peer@peer
 
 # Antigravity: install from a cloned checkout's generated payload
 git clone https://github.com/corrobora-io/peer-skills-and-workflows.git
@@ -91,9 +96,21 @@ Actual changes to the installed payload, including instruction-only updates,
 can require fresh hook review. This layout prevents approval churn from Git
 metadata; it does not disable content-bound approval.
 
+In Copilot, select a packaged skill by name or let a matching request select
+it. The Copilot manifest declares `hooks/copilot.json`, an empty hook file.
+Without that declaration Copilot would also read the payload's root
+`hooks.json`, which belongs to Antigravity. The declaration replaces that
+default discovery, so Copilot loads no Peer hook. Your own Copilot hooks keep
+running. Successor reminders and transfer for Copilot sessions are not
+available yet.
+
 To try the plugin beside a linked installation, set an absolute, disposable
 `CODEX_HOME` or `CLAUDE_CONFIG_DIR` for those commands and sessions, or use a
-disposable `HOME` for offline `agy plugin` checks. On macOS, leave `HOME`
+disposable `HOME` for offline `agy plugin` checks. For Copilot, an absolute,
+disposable `COPILOT_HOME` separates plugins, settings and skills, but on macOS
+Copilot keeps marketplace clones in `~/Library/Caches/copilot/marketplaces/`,
+which follows `HOME`, not `COPILOT_HOME`. Use a disposable `HOME` as well to
+keep them out of your cache. On macOS, leave `HOME`
 unchanged for Claude so it can access the login Keychain. Sign in to that
 profile before running models. Your linked setup stays untouched. Before
 deleting a Claude test profile, run `claude auth logout` with the same
@@ -105,8 +122,15 @@ For **Claude Code** and **Antigravity**, releases are versioned with semver
 (`v<version>`): the release workflow publishes `peer-v<version>.zip` and
 `SHA256SUMS` as GitHub Release assets automatically when a release PR merges to
 `main`, and both archive-backed catalogs pin that exact HTTPS URL and `sha256`
-digest. **Codex** continues using unversioned commit-based updates from
+digest. **Codex** and **Copilot** use unversioned commit-based updates from
 `./plugins/peer`.
+
+For Copilot, refreshing the marketplace does not change the installed plugin.
+`copilot plugin marketplace update peer` re-fetches the catalog, and the
+installed copy stays as it was. `copilot plugin update peer@peer` installs the
+marketplace's current payload. If an update cannot reach the marketplace, both
+commands exit non-zero and the previously installed copy remains active. Start
+a new session to load an update.
 
 For Claude Code, third-party marketplaces have automatic updates off by
 default. When enabled for `peer`, an interactive session checks after its
@@ -122,17 +146,18 @@ provide the explicit refresh below. For Antigravity, re-running
 `agy plugin install <dir>` replaces `~/.gemini/config/plugins/peer` in place;
 start a new session after updating.
 
-| Step | Claude Code | Codex | Antigravity |
-| --- | --- | --- | --- |
-| Refresh the marketplace | `claude plugin marketplace update peer` | `codex plugin marketplace upgrade peer` | pull checkout or download `peer-v<version>.zip` from GitHub Releases and verify `SHA256SUMS` |
-| Refresh the installed plugin | `claude plugin update peer@peer` | done by the marketplace upgrade | `agy plugin install ./plugins/peer` (or unpacked `./peer`; replaces existing copy in place) |
-| Identify the installed copy | `version` and `installPath` in `claude plugin list --json` | `workflowSource` from the inspection below; `local` is not a commit ID | `version` and `path` in `agy plugin list --json`, plus `workflowSource` below |
+| Step | Claude Code | Codex | Antigravity | Copilot |
+| --- | --- | --- | --- | --- |
+| Refresh the marketplace | `claude plugin marketplace update peer` | `codex plugin marketplace upgrade peer` | pull checkout or download `peer-v<version>.zip` from GitHub Releases and verify `SHA256SUMS` | `copilot plugin marketplace update peer` |
+| Refresh the installed plugin | `claude plugin update peer@peer` | done by the marketplace upgrade | `agy plugin install ./plugins/peer` (or unpacked `./peer`; replaces existing copy in place) | `copilot plugin update peer@peer` |
+| Identify the installed copy | `version` and `installPath` in `claude plugin list --json` | `workflowSource` from the inspection below; `local` is not a commit ID | `version` and `path` in `agy plugin list --json`, plus `workflowSource` below | `workflowSource` from the inspection below |
 
 Installed plugins contain no Git metadata. To identify the instructions actually
 loaded, use Claude's `installPath`,
-`${CODEX_HOME:-$HOME/.codex}/plugins/cache/peer/peer/local` for Codex, or
-`$HOME/.gemini/config/plugins/peer` for Antigravity as the installed plugin
-path. Run its binding helper against a target Git checkout:
+`${CODEX_HOME:-$HOME/.codex}/plugins/cache/peer/peer/local` for Codex,
+`$HOME/.gemini/config/plugins/peer` for Antigravity, or
+`${COPILOT_HOME:-$HOME/.copilot}/installed-plugins/peer/peer` for Copilot as the
+installed plugin path. Run its binding helper against a target Git checkout:
 
 ```sh
 node "<installed plugin>/tools/bind.mjs" inspect --repo "<target checkout>"
@@ -147,7 +172,8 @@ identity, keep it unverified. Agent revision records follow
 
 Claude Code installs each versioned archive under its cache; Codex replaces its
 `local` copy in place; Antigravity replaces `~/.gemini/config/plugins/peer` in
-place. Start a new session after updating; hot reload is unverified. The
+place; Copilot replaces its `installed-plugins/peer/peer` copy. Start a new
+session after updating; hot reload is unverified. The
 migration from the old repository-root plugin removes its installed Git
 metadata and changes its content fingerprint, so Codex users should expect to
 review the three hooks once for this update. Further payload changes can
@@ -191,11 +217,11 @@ regenerates `plugins/peer` and regenerates both archive-backed catalogs with
 
 ### Disable and remove
 
-| Action | Claude Code | Codex | Antigravity |
-| --- | --- | --- | --- |
-| Disable or enable | `claude plugin disable peer@peer`, `claude plugin enable peer@peer` | set `enabled = false` or `true` under `[plugins."peer@peer"]` in `~/.codex/config.toml` (or `$CODEX_HOME`) | `agy plugin disable peer`, `agy plugin enable peer` (persisted in Antigravity `config.json` across reinstalls) |
-| Remove the plugin | `claude plugin uninstall peer@peer` | `codex plugin remove peer@peer` | `agy plugin uninstall peer` |
-| Remove the marketplace | `claude plugin marketplace remove peer --scope user` | `codex plugin marketplace remove peer` | not applicable (`agy` manages installed copies directly) |
+| Action | Claude Code | Codex | Antigravity | Copilot |
+| --- | --- | --- | --- | --- |
+| Disable or enable | `claude plugin disable peer@peer`, `claude plugin enable peer@peer` | set `enabled = false` or `true` under `[plugins."peer@peer"]` in `~/.codex/config.toml` (or `$CODEX_HOME`) | `agy plugin disable peer`, `agy plugin enable peer` (persisted in Antigravity `config.json` across reinstalls) | `copilot plugin disable peer@peer`, `copilot plugin enable peer@peer` |
+| Remove the plugin | `claude plugin uninstall peer@peer` | `codex plugin remove peer@peer` | `agy plugin uninstall peer` | `copilot plugin uninstall peer@peer` |
+| Remove the marketplace | `claude plugin marketplace remove peer --scope user` | `codex plugin marketplace remove peer` | not applicable (`agy` manages installed copies directly) | `copilot plugin marketplace remove peer` |
 
 Removal leaves bindings, run records, scratch and succession state in the
 [state locations](#state-locations).
@@ -223,13 +249,74 @@ Antigravity discovers both `~/.gemini/config/plugins/peer` and
   for Codex populates `~/.agents/skills`, which Antigravity also reads alongside
   `~/.gemini/config/plugins/peer`.
 
+For **Copilot**, one session can read the same skill from several places:
+`~/.agents/skills` (shared with Codex and Antigravity while `COPILOT_HOME` is
+unset), `$COPILOT_HOME/skills` or `~/.copilot/skills`, the installed plugin, a
+`--plugin-dir` mount and the project's `.github/skills/`. With a separate
+absolute `COPILOT_HOME`, Copilot CLI 1.0.117 did not read `~/.agents/skills` at
+all. Setting `COPILOT_HOME` to `~/.copilot` itself was not tested; if you do,
+check the effective sources with `copilot skill list --json`. That version
+listed one provider per skill name. A project skill was listed ahead of
+personal skills, a personal skill in the Copilot home ahead of
+`~/.agents/skills`, and `~/.agents/skills` ahead of the installed plugin.
+Sessions loaded the same winners: the personal skill over the shared link, and
+the shared link over an enabled or a disabled plugin. A listing can hide a
+shadowed copy, and this order is observed behavior, not a documented contract.
+Keep one provider per skill:
+
+- Read the local warnings that `link --engine copilot` prints, or run the
+  read-only `node tools/install.mjs check --engine copilot` to see them again.
+  Both name same-named skills in `~/.copilot/skills` while `COPILOT_HOME` is
+  unset, and installed Peer plugins. Neither can see `--plugin-dir` mounts or
+  project skills.
+- Compare `copilot plugin list --json` and `copilot skill list --json`, from the
+  project you work in and with the same `COPILOT_HOME` and `--plugin-dir`
+  options, with the source and path you expect.
+- Remove the provider you do not want: `copilot plugin disable peer@peer` or
+  `copilot plugin uninstall peer@peer` for the plugin, or
+  `node tools/install.mjs unlink --engine copilot` for this checkout's links.
+  Neither touches the other's files. With `COPILOT_HOME` unset, Copilot shares
+  `~/.agents/skills` with Codex and Antigravity, so `unlink --engine copilot`
+  refuses while either is detected (see the shared-scope unlink protection
+  under [Linked checkout](#linked-checkout)). In that case, choose one of two
+  paths:
+  - Unlink for every engine that shares `~/.agents/skills` by naming them
+    explicitly, for example `node tools/install.mjs unlink --engine codex --engine copilot`;
+    this also removes those engines' linked skills and, because no set is named,
+    this checkout's successor hooks and ownership receipts for the named
+    hook-bearing engines (Codex and Antigravity), leaving unrelated hook entries
+    in place. Rerunning `link` (even for Codex or Antigravity alone) restores
+    those links, hooks and receipts, but also repopulates `~/.agents/skills`
+    and brings back the Copilot overlap while `COPILOT_HOME` is unset; as
+    `link` prompts, review the Codex definitions in `/hooks` and trust any that
+    Codex shows as new or changed. Use the next path to keep linked Codex or
+    Antigravity setups without that overlap.
+  - Keep the shared links for Codex or Antigravity and run Copilot with a
+    separate absolute `COPILOT_HOME`. That home has its own plugins, settings
+    and skills, so install the plugin there and verify it with the next step.
+- Confirm the result in the same environment: run `copilot skill list --json`
+  again, then start a fresh session that uses the skill and check that it loaded
+  the intended copy. A listing alone can still hide a project skill or a
+  `--plugin-dir` mount.
+
 To keep plugins only, run `node tools/install.mjs unlink` from the linked
 checkout, which removes only its own links and hooks (for explicit `--engine`
 unlinks involving `~/.agents/skills`, see the shared-scope unlink protection
 under [Linked checkout](#linked-checkout)); otherwise remove the conflicting
-plugin (`agy plugin uninstall peer`, `claude plugin uninstall peer@peer`, or
-`codex plugin remove peer@peer`). Nothing removes either installation
-automatically.
+plugin (`agy plugin uninstall peer`, `claude plugin uninstall peer@peer`,
+`codex plugin remove peer@peer` or `copilot plugin uninstall peer@peer`).
+Nothing removes either installation automatically.
+
+#### Retire an older Copilot copy
+
+Before the payload had a Copilot manifest, Copilot loaded it through the Claude
+Code manifest, so it could run Claude Code's successor hooks on its own
+sessions. Such a
+copy came from `--plugin-dir`, a repository path or a local directory
+marketplace. Stop passing that `--plugin-dir`. Otherwise find the copy with
+`copilot plugin list --json`, remove it with `copilot plugin uninstall <name>`
+and remove its marketplace with `copilot plugin marketplace remove <name>`.
+Then install from the catalog as above and start a new session.
 
 ### Tested compatibility
 
@@ -304,10 +391,34 @@ and is outside Plan 0006.
   handoff still apply. Original instruction capture uses the JSONL files. Use
   the explicit observer check when hook delivery is uncertain.
   [Successor mechanics](../skills/successor/references/mechanics.md#hook-reminders).
+- **GitHub Copilot CLI (`1.0.117`, Git-backed `./plugins/peer`).** In
+  disposable `HOME` and `COPILOT_HOME` directories, the CLI added the catalog
+  from a loopback smart-HTTP Git remote and installed all sixteen skills. A
+  marketplace refresh left the installed copy at the first commit;
+  `copilot plugin update` moved it to the second, and `bind.mjs inspect` on the
+  installed copy reported the changed digest. With the remote stopped, both
+  update commands failed and the second commit stayed active. Disable, enable,
+  uninstall and marketplace removal passed. `/env` on the marketplace install,
+  a `--plugin-dir` mount, linked `~/.agents/skills` and linked
+  `$COPILOT_HOME/skills` listed sixteen Peer skills from the expected source
+  and only a separate test hook, with no hook errors in the loader logs. Fresh
+  sessions with hooks enabled on those routes and a project override ran the
+  test hook at session start, prompt submission, agent stop and session end,
+  and no Peer hook ran. `write-for-humans` read its bundled reference from the
+  selected copy. Through the installed plugin and the linked routes,
+  `bind-agent-workflow` loaded from that copy and ran its `tools/bind.mjs` for
+  a read-only check. Marked sessions confirmed the provider order under
+  [Overlap](#overlap). The marketplace and `--plugin-dir` sessions that
+  established the reference read used a disposable `COPILOT_HOME` but the
+  tester's own `HOME`. Copilot's command-line auto-update replaced the CLI during these
+  checks, and the new build failed to start on this machine. Later sessions
+  used a separately installed `1.0.117` with auto-update off.
 - **Other unverified surfaces.** Antigravity App and IDE, Codex and Claude desktop apps,
   private-repository authentication, native CLI execution on Linux and
   Windows, other client versions, live-session hot reload, and Codex trust
-  through the `/hooks` screen.
+  through the `/hooks` screen. For Copilot: installation from the GitHub
+  remote itself, Copilot in VS Code and other IDEs, the Copilot coding agent
+  and the Copilot App, and Copilot succession.
 
 Across checked installs, installed payload digests from `bind.mjs inspect`
 matched the generated payload without claiming its parent repository's commit.
@@ -329,28 +440,52 @@ developer_instructions = "When an unresolved reader, purpose or scope, or a cont
 Run the installer from the checkout you want detected or selected engines to use:
 
 ```sh
-node tools/install.mjs link [<set>] [--engine <codex|claude|antigravity|all>]...
-node tools/install.mjs check [<set>] [--engine <codex|claude|antigravity|all>]...
-node tools/install.mjs unlink [<set>] [--engine <codex|claude|antigravity|all>]...
+node tools/install.mjs link [<set>] [--engine <codex|claude|antigravity|copilot|all>]...
+node tools/install.mjs check [<set>] [--engine <codex|claude|antigravity|copilot|all>]...
+node tools/install.mjs unlink [<set>] [--engine <codex|claude|antigravity|copilot|all>]...
 ```
 
 Without `--engine`, the installer auto-detects present engines from three
-signals: CLI availability on `PATH` (`codex`, `claude`, `agy`), engine config
-directories (`~/.codex` or absolute `CODEX_HOME`; `~/.claude` or absolute
-`CLAUDE_CONFIG_DIR`; `~/.gemini/config` or `~/.gemini/antigravity-cli`), and
+signals: CLI availability on `PATH` (`codex`, `claude`, `agy`, `copilot`), engine
+config directories (`~/.codex` or absolute `CODEX_HOME`; `~/.claude` or absolute
+`CLAUDE_CONFIG_DIR`; `~/.gemini/config` or `~/.gemini/antigravity-cli`;
+`~/.copilot` or absolute `COPILOT_HOME`), and
 existing installer ownership receipts or checkout-owned skill links (so `check`
 and `unlink` stay consistent even if a CLI is later removed). Each invocation
-reports which engines were selected or skipped and why. When zero engines are
-detected, the command exits non-zero without touching the filesystem and tells
-you how to pass `--engine`.
+reports which engines were selected or skipped and why, and prints a `scopes`
+line with each skill directory it will use. Links in the shared
+`~/.agents/skills` alone never select an engine for `link`, because several
+engines read that directory. When zero engines are detected, `link` exits
+non-zero without touching the filesystem and tells you how to pass `--engine`.
+`check` and `unlink` still inspect or remove checkout-owned orphaned links in
+`~/.agents/skills`, and exit non-zero without touching the filesystem with that
+`--engine` hint only when they find neither an engine nor such links.
 
 Pass repeatable `--engine <name>` (or `--engine all`) to override detection.
 Duplicate engine names deduplicate into canonical order (`codex`, `claude`,
-`antigravity`); unknown engine names or flags exit with usage code `2`.
+`antigravity`, `copilot`); unknown engine names or flags exit with usage code `2`.
+
+When Copilot is selected or must be considered during detection,
+`COPILOT_HOME` must be unset or an absolute path (drive-qualified or UNC on
+Windows). An empty, space-padded or
+relative value is refused with exit code `1` before anything changes, rather
+than falling back to `~/.copilot`. An explicit operation for other engines,
+such as `link --engine claude`, does not read it. An `unlink` that would remove
+owned links refuses with exit code `1` when `COPILOT_HOME` is invalid, even for a
+Claude-only selection and even when Copilot is not installed: the installer
+cannot tell where Copilot would read skills, so it cannot rule out sharing.
+Links, hooks and receipts stay unchanged. For an explicit selection that does
+not include Copilot, having no owned skill links to remove skips this guard
+without reading `COPILOT_HOME`; the selected hook-bearing engines still remove
+their own installer-owned hooks and receipts. Selecting Copilot, or letting
+detection consider it, still refuses an invalid `COPILOT_HOME`. To clean up
+links made for a previous custom home, rerun with that `COPILOT_HOME`; the
+installer never searches other homes.
 
 `unlink` enforces a preflight shared-directory protection guard for both
 single-engine and mixed `--engine` selections across all supported engines —
-including `codex` and `antigravity` on `~/.agents/skills`, and `claude` when
+including `codex`, `antigravity` and `copilot` (while `COPILOT_HOME` is unset)
+on `~/.agents/skills`, and `claude` when
 the `skills` child of its absolute `CLAUDE_CONFIG_DIR` configuration root
 resolves to the shared skill directory (for example
 `CLAUDE_CONFIG_DIR=$HOME/.agents`, or a symlink or case alias of that root). Preflight checks for
@@ -365,7 +500,9 @@ unexpected filesystem error leaves that overlap indeterminate, `unlink` refuses
 with exit code `1` before changing any skill links, hook settings or receipts
 (naming the affected peer, directory, and any failed lookup path and error code).
 Pass all overlapping engines with `--engine`, omit `--engine`, or pass
-`--engine all` to unlink shared skills intentionally.
+`--engine all` to unlink shared skills intentionally. For example, with Copilot
+detected, `unlink --engine codex` refuses rather than remove the skills Copilot
+reads from `~/.agents/skills`.
 
 `writing` installs the seven [writing skills](skills.md#writing-skills).
 `workflow` installs binding, the peer skills, successor and the four plan roles,
@@ -382,8 +519,18 @@ damaged payload is reported by name.
 | Codex | `~/.agents/skills` |
 | Antigravity | `~/.agents/skills` (shared with Codex; deduplicated when both are selected) |
 | Claude Code | `~/.claude/skills`, or `skills` beneath an absolute `CLAUDE_CONFIG_DIR` |
+| Copilot | `~/.agents/skills` while `COPILOT_HOME` is unset (shared with Codex and Antigravity); `$COPILOT_HOME/skills` for an absolute `COPILOT_HOME` |
 
-A relative `CLAUDE_CONFIG_DIR` uses the default directory. Skills are directory
+A relative `CLAUDE_CONFIG_DIR` uses the default directory. Directories that
+resolve to the same place, including link aliases, are linked once.
+`link --engine copilot` and `check --engine copilot` also warn about same-named
+skills in `~/.copilot/skills` while `COPILOT_HOME` is unset and about installed
+Peer plugins, without changing the exit code; `link` warns even when it skips a
+destination. With an absolute `COPILOT_HOME` they skip `~/.agents/skills`, which
+Copilot 1.0.117 did not read with a separate absolute home; an explicit
+`~/.copilot` was not tested, so check it with `copilot skill list --json`. See
+[Overlap](#overlap). A broken or foreign occupant at a required link still fails
+the check. Skills are directory
 symlinks on macOS and Linux and directory junctions on Windows; junctions need
 no administrator rights or Developer Mode. The installer uses its own checkout
 as the source. Keep that checkout available: the installer never copies skills.
@@ -439,7 +586,14 @@ An absolute `CODEX_HOME` changes the Codex hook directory; a relative value is r
 when `codex` is selected. An absolute `CLAUDE_CONFIG_DIR` changes Claude's
 settings and skill directories. User hooks apply across repositories; sessions
 without an enabled succession chain receive no instructions from them.
-Writing-only operations do not install, check or remove these hooks.
+Writing-only operations do not install, check or remove these hooks. For Copilot,
+the installer creates, checks and removes no hooks or receipts. A `workflow`
+selection prints a note that succession is unavailable in Copilot: on `link`,
+it confirms that the `successor` skill is linked only when this checkout's link
+is in place and notes that no Copilot hooks or ownership receipts were changed;
+on `check`, it notes that no Copilot hooks or ownership receipts are managed.
+In a mixed call only the selected hook-bearing engines manage hooks, and only a
+Codex selection prints the Codex setting.
 
 The installer records entries it adds in
 `.peer-skills-and-workflows-successor-hooks.json` beside each settings file.

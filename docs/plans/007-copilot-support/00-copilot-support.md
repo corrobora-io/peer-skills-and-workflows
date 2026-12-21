@@ -1,7 +1,7 @@
 # Plan: GitHub Copilot CLI support
 
-Increment 1 is **Delivered**. Increment 2 is **Ready**. Increment 3 is **Scoped**.
-The [operator decisions](#operator-decisions) define the installation routes for Increment 2.
+Increments 1 and 2 are **Delivered**. Increment 3 is **Scoped**.
+The [operator decisions](#operator-decisions) defined the installation routes for Increment 2.
 This plan supplies no execution release.
 
 ## Objective and scope
@@ -85,7 +85,8 @@ Observed locally on macOS x64 with GitHub Copilot CLI `1.0.117` and Orca
   `.agents/skills/` and `.claude/skills/`. Its default personal search
   includes `~/.copilot/skills` and `~/.agents/skills`, so it can see links
   created for Codex or Antigravity. With a separate `COPILOT_HOME` it uses
-  `$COPILOT_HOME/skills`. Check the effective provider when names collide.
+  `$COPILOT_HOME/skills`, and `1.0.117` no longer read `~/.agents/skills` in
+  controlled tests. Check the effective provider when names collide.
 - **Instruction and customization paths.** Copilot reads instructions from
   `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.claude/rules/`,
   `.github/copilot-instructions.md` and
@@ -112,6 +113,12 @@ Observed locally on macOS x64 with GitHub Copilot CLI `1.0.117` and Orca
   `./plugins/peer`, and a `.github/plugin/` or `.plugin/` catalog takes
   precedence over `.claude-plugin/` in the same repository. No pinned-archive
   (`url` plus `sha256`) source form was found.
+- **Plugin updates.** `copilot plugin marketplace update` re-fetches a catalog
+  without changing an installed plugin; `copilot plugin update` installs the
+  catalog's current source. A failed update leaves the installed copy active.
+  Copilot's command-line auto-update can replace the CLI during a session.
+  Disable it (`--no-auto-update`, `COPILOT_AUTO_UPDATE=false`) for
+  reproducible checks.
 - **Hooks.** User hooks live in `$COPILOT_HOME/hooks/*.json`, one file per
   owner (Orca installs its own there); repository hooks live in
   `.github/hooks/` and run only in trusted folders. Copilot events include
@@ -125,16 +132,19 @@ Observed locally on macOS x64 with GitHub Copilot CLI `1.0.117` and Orca
   commands receive `COPILOT_AGENT_SESSION_ID`, and hook input for a subagent's
   tool call carries its agent and parent-agent identifiers.
 
-### Current hazard
+### Hook isolation
 
-Because Copilot falls back to `.claude-plugin/plugin.json`, a Copilot install
-of the current payload (for example with `--plugin-dir` or from a repository
-path) loads the Claude Code manifest and its hook file. Copilot would then run
-`successor.mjs hook --engine claude` on its own session events and identities.
-Hook execution itself is unobserved because it needs a live session.
-Antigravity also requires a root `hooks.json` in the shared payload.
-Increment 2 must prove that Copilot selects its own manifest and loads
-neither engine's hooks.
+Before Increment 2, Copilot fell back to `.claude-plugin/plugin.json` and
+loaded the Claude Code hook file. It would then have run
+`successor.mjs hook --engine claude` on its own sessions. The payload now
+carries `.github/plugin/plugin.json`, which Copilot selects first. That
+manifest declares an empty `hooks/copilot.json`, because Copilot CLI
+`1.0.117` otherwise also reads the payload's root `hooks.json`. That file is
+Antigravity's. Copilot rejected it only for its shape, and it registered a
+Copilot-shaped file at that path. Live sessions on the marketplace,
+`--plugin-dir` and linked routes ran the user's own hooks on every observed
+event and no Peer hook
+([Increment 2 evidence](02-native-plugin-catalog-and-linked-installer.md#delivered-evidence)).
 
 ## Governing constraints
 
@@ -219,8 +229,8 @@ only if a later increment proposes to expand that baseline.
 | Increment | Outcome | Readiness and dependencies |
 | --- | --- | --- |
 | [01: portability, binding and behavioral harness](01-portability-binding-and-harness.md) | Copilot instruction and customization paths classified as instructions during binding; documented Copilot host and worker handling under the existing companion and launch rules; an opt-in `--engine copilot` adapter in `tests/skills/` that gives later increments their behavioral proof tool | Delivered. Depends only on the base commit and the settled macOS-only, opt-in baseline. |
-| [02: native plugin, catalog and linked installer](02-native-plugin-catalog-and-linked-installer.md) | Install, update, inspect and remove Peer through Copilot's marketplace or a linked checkout. Keep other engines' hooks out of Copilot sessions. | Ready. Builds on Increment 1. Native installation and hook isolation need proof before landing. |
-| 03: Copilot succession | Root-session observation and original-instruction capture from `events.jsonl`, excluding subagents; session-scoped reminders from plugin hooks and from a linked `$COPILOT_HOME/hooks/` file; Orca transfer to a fresh Copilot successor | Scoped. Adds Copilot hooks to Increment 2's isolated installation routes. |
+| [02: native plugin, catalog and linked installer](02-native-plugin-catalog-and-linked-installer.md) | Install, update, inspect and remove Peer through Copilot's marketplace or a linked checkout. Keep other engines' hooks out of Copilot sessions. | Delivered. Builds on Increment 1. Native installation, updates, hook registration and isolation, and actual provider selection observed on Copilot CLI `1.0.117`. |
+| 03: Copilot succession | Root-session observation and original-instruction capture from `events.jsonl`, excluding subagents; session-scoped reminders from plugin hooks and from a linked `$COPILOT_HOME/hooks/` file; Orca transfer to a fresh Copilot successor | Scoped. Adds Copilot hooks to Increment 2's isolated installation routes, replacing the empty `hooks/copilot.json`. |
 
 The sequence may split or merge as implementation teaches more; the overview
 is updated in the same commit.
@@ -255,8 +265,9 @@ Proposed planning commit — `docs(planning): prepare Copilot plugin and linked 
 ## Governing sources and evidence limits
 
 The original baseline was
-`72c9eb4cddb975bcf53fb8531b410bad42a4a63e`. Increment 2 builds on
-`c9f5db3171653372c7fe55eb7563d3c04cc099ce`. Maintained behavior is owned by
+`72c9eb4cddb975bcf53fb8531b410bad42a4a63e`. Increment 2 was planned on
+`c9f5db3171653372c7fe55eb7563d3c04cc099ce` and implemented on
+`5da074d8b54962bb2fcd9766bb60ef40806e3f42`. Maintained behavior is owned by
 the contracts in the ownership table and by
 [PLAN-GUIDANCE.md](../../../PLAN-GUIDANCE.md); implementation uses the
 [selected quality profiles](../../../.quality/config.json) and the
@@ -267,7 +278,9 @@ The Copilot facts above come from the CLI's own help topics and from offline
 local plugin copies and Git fixtures with an isolated `COPILOT_HOME`. They
 establish local manifest, catalog and source selection behavior. Increment 1's live probes settled the trace
 format, headless permissions, isolation and model admission
-([settled probe findings](01-portability-binding-and-harness.md#settled-probe-findings));
-hook execution and session-event content still need live sessions in the
-increments that depend on them. Copilot updates itself by
+([settled probe findings](01-portability-binding-and-harness.md#settled-probe-findings)).
+Increment 2's live sessions observed plugin and linked loading, updates and
+hook execution
+([delivered evidence](02-native-plugin-catalog-and-linked-installer.md#delivered-evidence)).
+Session-event content for succession still needs live sessions in Increment 3. Copilot updates itself by
 default, so every later observation records its CLI version.

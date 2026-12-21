@@ -1,6 +1,6 @@
 // Generation of the self-contained plugin payload distributed through the
-// marketplace catalogs (Git-backed for Codex and deterministic release
-// archives for Claude Code and Antigravity). Codex fingerprints every file of
+// marketplace catalogs (Git-backed for Codex and GitHub Copilot CLI, and deterministic
+// release archives for Claude Code and Antigravity). Codex fingerprints every file of
 // an installed plugin for hook trust, so the payload is a copy of the runtime
 // package without the authoring checkout's Git metadata, tests or
 // authoring-only tools.
@@ -10,7 +10,7 @@ import { lintTargets } from './lint.mjs';
 import { antigravityHookDefinitions } from './successor-hook-events.mjs';
 export { ANTIGRAVITY_HOOK_EVENTS, ANTIGRAVITY_HOOK_GROUP } from './successor-hook-events.mjs';
 
-/** Payload directory, relative to the authoring checkout; Codex selects it directly and archive catalogs package it. */
+/** Payload directory, relative to the authoring checkout; Codex and Copilot select it directly and archive catalogs package it. */
 export const PAYLOAD_DIRECTORY = 'plugins/peer';
 export const ANTIGRAVITY_PLUGIN_HOOKS_FILE = 'hooks.json';
 export const ANTIGRAVITY_PLUGIN_HOOK_COMMAND = 'node "tools/successor.mjs" hook --engine antigravity';
@@ -29,6 +29,7 @@ export const PAYLOAD_PARTS = [
   '.antigravity-plugin/plugin.json',
   '.claude-plugin/plugin.json',
   '.codex-plugin/plugin.json',
+  '.github/plugin/plugin.json',
   'hooks',
   'skills',
   'workflow',

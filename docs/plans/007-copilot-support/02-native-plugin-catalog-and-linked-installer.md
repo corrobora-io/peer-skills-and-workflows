@@ -1,9 +1,10 @@
 # Increment 2: Native plugin, catalog and linked installer
 
-**Ready.** Implementation has not started. This increment builds on
+**Delivered.** This increment builds on
 [Plan 007, Increment 1](01-portability-binding-and-harness.md) and follows
 [operator decisions 1–3](00-copilot-support.md#operator-decisions).
-Readiness grants no execution release.
+[Delivered evidence](#delivered-evidence) maps each acceptance boundary to its
+tests and native observations on Copilot CLI `1.0.117`.
 
 ## Outcome
 
@@ -51,6 +52,16 @@ validation and source identity. If neither layout isolates hooks, stop
 and return the packaging choice to the operator. Disabling all hooks would
 hide the defect and disable the user's own hooks.
 
+**Outcome.** Without a declaration, Copilot CLI `1.0.117` read the payload's
+root `hooks.json` for both a marketplace install and a `--plugin-dir` mount.
+It rejected the Antigravity file only because that file's shape is not
+Copilot's (`hooks must be an object`). A valid Copilot-shaped file at the same
+path was registered. The manifest therefore declares `./hooks/copilot.json`,
+which holds `{"version": 1, "hooks": {}}`. With that declaration the error
+disappeared, and even a valid root `hooks.json` was no longer registered: the
+declaration replaces default discovery. Package validation requires exactly
+this declaration and an empty `hooks` object.
+
 ### Updates and identity
 
 Distinguish refreshing a marketplace from updating an installed plugin.
@@ -83,7 +94,14 @@ keeps its existing `link`, `check`, `unlink`, set selection, repeatable
 | Environment | Configuration | Link destination | Also check |
 | --- | --- | --- | --- |
 | `COPILOT_HOME` unset | `~/.copilot` | `~/.agents/skills` | Same names in `~/.copilot/skills` |
-| Absolute `COPILOT_HOME` | That directory | `$COPILOT_HOME/skills` | Shared links and any aliases of the destination |
+| Absolute `COPILOT_HOME` | That directory | `$COPILOT_HOME/skills` | Aliases of the destination |
+
+With a separate absolute `COPILOT_HOME`, Copilot CLI `1.0.117` neither listed
+nor loaded skills from `~/.agents/skills` in controlled tests, so shared links
+are not another provider there. Setting `COPILOT_HOME` to `~/.copilot` itself
+was not tested natively; the installer still treats it as an absolute home, and
+users who set it should check effective sources with `copilot skill list --json`.
+Both rows also check for a local Peer plugin.
 
 Detect Copilot by its CLI on `PATH`, its active configuration directory or
 checkout-owned links in a dedicated scope. Shared links alone cannot
@@ -157,6 +175,42 @@ The [Increment 1 harness](../../../tests/skills/README.md) isolates personal
 skills and plugins and disables hooks. Keep it for the behavior it exercises.
 Use separate native sessions for actual installation and hook evidence.
 An unavailable required execution leaves the corresponding gate open.
+
+## Delivered evidence
+
+Offline tests run in `node tools/verify.mjs`. Native observations used Copilot
+CLI `1.0.117` on macOS x64 with auto-update disabled, a disposable
+`COPILOT_HOME`, disposable Git repositories and the `gpt-6.1-terra` model. The
+repeated marketplace lifecycle, the registration inventories and the later
+sessions also used a disposable `HOME`. The first marketplace lifecycle and the
+retained marketplace (s1) and `--plugin-dir` (l10) sessions inherited the
+operator's `HOME`. A user-level witness hook and a logging `node` wrapper on
+`PATH` recorded which handlers ran.
+
+| Boundary | Offline tests | Native observation |
+| --- | --- | --- |
+| Package and identity | [package tests](../../../tools/test/plugin-package.test.mjs): the Copilot contract test and the drift mutations for a shadowing `.plugin/` catalog or manifest, a catalog copied into the payload, a version on either declaration, a different source, a missing or redirected hook declaration and an active Copilot hook; [source identity tests](../../../tools/test/bind-plugin-source.test.mjs) for each Copilot file and a payload without the catalog; payload parity, archive and release tests with the new files | The installed copy kept the manifest and empty hook file. `tools/bind.mjs inspect` on it reported the installed path, `all-files` scope and a digest that changed with the payload. |
+| Git marketplace | none (native) | A loopback smart-HTTP `git http-backend` remote served commits A and B. `marketplace update` left A installed; `plugin update` installed B, and a fresh session read B's marker. With the remote stopped, both updates exited 1 and B stayed active. Disable removed the skills, enable restored all sixteen, and uninstall and marketplace removal left none. The lifecycle passed again under two disposable `HOME`s, and each clone stayed in that home's `Library/Caches/copilot/marketplaces/`. The first run had written its clone to the operator's cache. GitHub transport was not exercised. |
+| Hook isolation | Package mutations above | Before the declaration: [Outcome](#hook-isolation). With it, `/env` on the marketplace install, `--plugin-dir ./plugins/peer`, linked skills with `COPILOT_HOME` unset and a dedicated linked home listed sixteen Peer skills from the expected source and only the witness hook on all four events. Their loader logs showed no hook errors. Fresh `copilot -p` sessions on the same kinds of route recorded `sessionStart`, `userPromptSubmitted`, `agentStop` and `sessionEnd` from the witness in the same session, and the `node` wrapper recorded no `successor.mjs` call. |
+| Installer | [engine tests](../../../tools/test/install-engines.test.mjs) for Copilot scopes, unset, explicit default, custom, empty, padded and relative homes, unrelated explicit engines, link aliases and lookup errors, plus the existing auto, explicit, repeated, mixed and all-engine selections; [support tests](../../../tools/test/install-support.test.mjs) | Linking with `COPILOT_HOME` unset and with an absolute home produced all sixteen skills in `copilot skill list --json`, from `personal-agents` and `personal-copilot` respectively. |
+| Link ownership | Engine tests for repeat links, `unlink workflow` keeping writing, orphaned shared links, the no-op unlink, Codex-only and Copilot-only refusals and the combined selection; the seeded engine test `copilot-only operations preserve other engines settings, receipts and skill links across separate and default homes`, which runs Copilot-only link, check and unlink with a separate absolute `COPILOT_HOME`, at the default home beside Codex, Claude and Antigravity, where unlink refuses, and at the default home beside Claude alone, and confirms after each command that other engines' settings, receipts and skill links are unchanged; existing move, repair and foreign-link tests | Covered offline; the native runs used the installer only to create links. |
+| Effective provider | Engine tests for overlap warnings, no shared-link warning under an absolute `COPILOT_HOME` and the failed check with a foreign occupant | Copilot listed one provider per name. Marked sessions on shared links created by `link --engine codex` loaded `write-for-humans` from the personal skill in `~/.copilot/skills` over the shared link, and from the shared link over an enabled or a disabled Peer plugin. Each recorded the skill source and the winning copy's marker. A project skill was listed ahead of personal skills. `check --engine copilot` warned about the personal skill and the installed plugin. After uninstalling the plugin, it no longer warned, and a session loaded the linked copy. With a populated, separate absolute `COPILOT_HOME`, a session loaded that home's `write-for-humans`, and a skill present only in `~/.agents/skills` was not found. An explicit `COPILOT_HOME` of `~/.copilot` was not tested. |
+| Skill behavior | Package reference resolution for every skill | Each route listed sixteen skills. Through the installed plugin, `--plugin-dir`, linked `~/.agents/skills` and linked `$COPILOT_HOME/skills`, `write-for-humans` read its bundled `references/writing-guidance.md` from the selected copy. Through the installed plugin, with only `peer@peer` installed and no tool path in the prompt, `bind-agent-workflow` loaded with skill source `plugin` and plugin `peer`, ran the installed `tools/bind.mjs inspect --repo .` and created no files. The linked routes ran it from their own copy. A project override was selected over the linked copy. |
+| Other engines | Existing Claude, Codex and Antigravity package, payload, release and archive tests, including refusal of a stale digest after payload bytes change | No engine's loading path changed. The payload gained only Copilot-specific files. |
+
+Limits: `view` events on the selected copy's
+`references/writing-guidance.md` attribute the reference reads in s1
+(marketplace), l10 (`--plugin-dir`), l11 (linked, `COPILOT_HOME` unset) and
+l13 (dedicated linked home). The session answers corroborate them. The
+tool-level attribution comes from the logged `node` command. An earlier
+marketplace session, l09, failed to load `bind-agent-workflow`. Its fixture
+most likely lost the plugin registration while rewriting Copilot's managed
+`config.json`, and its model then ran the tool through a shell. The repeat left
+that file untouched. Copilot keeps marketplace clones in
+`~/Library/Caches/copilot/marketplaces/`, which follows `HOME`, not
+`COPILOT_HOME`. Copilot's auto-update replaced the command-line binary during
+the native runs; that build failed to start on this machine. Later sessions
+used a separately installed `1.0.117` with auto-update disabled.
 
 ## Exit criteria
 

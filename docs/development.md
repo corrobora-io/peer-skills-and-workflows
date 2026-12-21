@@ -24,8 +24,8 @@ node tools/generate-writing-references.mjs
 ```
 
 All marketplace catalogs distribute the generated `plugins/peer` payload
-(directly from Git for Codex, and as a deterministic release archive for Claude
-Code and Antigravity).
+(directly from Git for Codex and Copilot, and as a deterministic release archive
+for Claude Code and Antigravity).
 Install the [contributor toolchain](#verify), edit the authoring files at the
 repository root, then regenerate and commit the payload with them:
 

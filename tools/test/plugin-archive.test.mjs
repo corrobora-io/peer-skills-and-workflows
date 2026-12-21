@@ -39,6 +39,7 @@ function makeFixture(name) {
     '.agents/plugins/marketplace.json',
     '.antigravity-plugin/marketplace.json',
     '.claude-plugin/marketplace.json',
+    '.github/plugin/marketplace.json',
   ]) {
     const dest = path.join(dir, catalog);
     fs.mkdirSync(path.dirname(dest), { recursive: true });

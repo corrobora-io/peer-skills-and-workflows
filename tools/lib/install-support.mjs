@@ -297,7 +297,21 @@ export function supportHooks({
   if (!['link', 'check', 'unlink'].includes(action)) throw new Error(`unknown support hook action '${action}'`);
   if (!selected(sets)) return true;
   if (action === 'link' || action === 'check') {
-    for (const note of unsupportedHookNotes(engines, descriptors)) out.info(note);
+    const contextFor = (descriptor) => {
+      const skillScope = scopes.find(
+        (candidate) => candidate.engine === descriptor.id || candidate.engines?.includes(descriptor.id),
+      );
+      const successorLinked = Boolean(
+        skillScope &&
+        isOwnedLink(
+          path.join(skillScope.dir, 'successor'),
+          path.join(sourceRoot, 'skills', 'successor'),
+          host.platform,
+        ),
+      );
+      return { action, successorLinked };
+    };
+    for (const note of unsupportedHookNotes(engines, descriptors, contextFor)) out.info(note);
   }
   const resolvedHookScopes = hookScopes ?? supportHookScopes(host, engines, descriptors);
   let ok = true;

@@ -97,6 +97,7 @@ test('package validation rejects a runtime reference omitted from an otherwise c
     '.agents/plugins/marketplace.json',
     '.antigravity-plugin/marketplace.json',
     '.claude-plugin/marketplace.json',
+    '.github/plugin/marketplace.json',
   ]) {
     const destination = path.join(source, catalog);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
@@ -135,6 +136,7 @@ test('runtime reference traversal rejects an aliased target before reading it', 
     '.agents/plugins/marketplace.json',
     '.antigravity-plugin/marketplace.json',
     '.claude-plugin/marketplace.json',
+    '.github/plugin/marketplace.json',
   ]) {
     const destination = path.join(source, catalog);
     fs.mkdirSync(path.dirname(destination), { recursive: true });

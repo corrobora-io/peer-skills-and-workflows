@@ -113,8 +113,8 @@ and review across a repository plan.
 
 Peer work, session handoffs and supervised plans use Orca. The writing
 skills work on their own. The installation guide in `docs/installation.md`
-covers setup for each engine, including the current limits on Copilot CLI
-installation.
+covers setup for each engine, including Copilot CLI's plugin and linked routes
+and their current limits.
 
 ## License
 
