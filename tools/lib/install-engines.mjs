@@ -7,6 +7,8 @@ import { isOwnedLink, ownedLinksForUnlink, PACKAGE_SKILLS, selectedSkills } from
 import { canonical, canonicalLocation, pathFor, requireHome } from './paths.mjs';
 
 export const HOOK_RECEIPT_NAME = '.peer-skills-and-workflows-successor-hooks.json';
+/** Peer's installer-owned hook file in Copilot's `hooks/` directory. */
+export const COPILOT_HOOK_FILE_NAME = 'peer-successor.json';
 
 function claudeConfigDir({ platform, env, home }) {
   const p = pathFor(platform);
@@ -77,7 +79,8 @@ function explicitCopilotHome({ platform, env }) {
   return value;
 }
 
-function copilotConfigDir(host) {
+/** Copilot's home directory: an explicit absolute `COPILOT_HOME`, else `~/.copilot`; throws for an unusable value. */
+export function copilotConfigDir(host) {
   const p = pathFor(host.platform);
   requireHome(host.home, p);
   return explicitCopilotHome(host) ?? p.join(host.home, '.copilot');
@@ -188,8 +191,9 @@ export function providerWarnings({ engines, host, sets, descriptors = INSTALL_EN
  * - `cli` (string): command name probed on `PATH` during detection.
  * - `hasSupportHooks` (boolean) with `hookScope(host, { strict })`: when true,
  *   `hookScope` returns `{ engine, file, receiptFile }` for the user hook
- *   settings and ownership receipt; `strict` refuses environment values that
- *   are unusable for hook installation. When false, `hookScope` may be null.
+ *   settings and ownership receipt, or null when this host's platform has no
+ *   managed hooks; `strict` refuses environment values that are unusable for
+ *   hook installation. When false, `hookScope` may be null.
  * - `sharedSkillScope` (`boolean | ((host) => boolean)`): whether the skill
  *   directory is shared with other engines on this host.
  * - `skillDir(host)` and `configDirs(host)`: synchronously return the skill
@@ -206,7 +210,8 @@ export function providerWarnings({ engines, host, sets, descriptors = INSTALL_EN
  *   throwing.
  * - `unsupportedHookNote`
  *   (`string | null | undefined | (({ action, successorLinked } = {}) => string | null | undefined)`):
- *   the notice for an engine without support hooks. Any nullish value, static,
+ *   the notice for an engine without support hooks, or for a hook-bearing
+ *   engine whose `hookScope` is null on the given host. Any nullish value, static,
  *   omitted or returned by the function, falls back to the default
  *   unsupported-hook notice rather than suppressing it. The context fields
  *   `action` and `successorLinked` may be absent, because
@@ -274,20 +279,32 @@ export const INSTALL_ENGINES = Object.freeze([
   Object.freeze({
     id: 'copilot',
     cli: 'copilot',
-    hasSupportHooks: false,
+    hasSupportHooks: true,
     sharedSkillScope: (host) => host.env.COPILOT_HOME === undefined,
     skillDir: copilotSkillDir,
     configDirs: (host) => [copilotConfigDir(host)],
-    hookScope: null,
-    providerWarnings: copilotProviderWarnings,
-    unsupportedHookNote: ({ action, successorLinked } = {}) => {
-      if (action === 'link') {
-        return successorLinked
-          ? 'hooks note copilot: the successor skill is linked, but succession is unavailable in Copilot; no Copilot hooks or ownership receipts were changed'
-          : 'hooks note copilot: succession is unavailable in Copilot; no Copilot hooks or ownership receipts were changed';
-      }
-      return 'hooks note copilot: succession is unavailable in Copilot; no Copilot hooks or ownership receipts are managed';
+    // Copilot loads every JSON file in hooks/, one per owner, so Peer owns a
+    // dedicated file there and keeps its receipt in the home, outside hooks/.
+    // Copilot hook commands are verified only on macOS; on Windows the shell and
+    // quoting are unverified, so no Copilot hooks are managed there.
+    hookScope: (host) => {
+      if (host.platform === 'win32') return null;
+      const dir = copilotConfigDir(host);
+      const p = pathFor(host.platform);
+      return {
+        engine: 'copilot',
+        file: p.join(dir, 'hooks', COPILOT_HOOK_FILE_NAME),
+        receiptFile: p.join(dir, HOOK_RECEIPT_NAME),
+      };
     },
+    providerWarnings: copilotProviderWarnings,
+    // Printed only where hookScope is null, that is on Windows.
+    unsupportedHookNote: ({ action } = {}) =>
+      `hooks note copilot: Copilot hooks are not managed on Windows, so successor reminders are unavailable in Copilot there; ${
+        action === 'link'
+          ? 'no Copilot hooks or ownership receipts were changed'
+          : 'no Copilot hooks or ownership receipts are managed'
+      }`,
   }),
 ]);
 
@@ -309,17 +326,25 @@ export function supportHookScopes(host, engines = DEFAULT_HOOK_ENGINE_IDS, descr
     if (!selected.has(descriptor.id) || !descriptor.hasSupportHooks || typeof descriptor.hookScope !== 'function') {
       continue;
     }
-    scopes.push(descriptor.hookScope(host, { strict: true }));
+    const scope = descriptor.hookScope(host, { strict: true });
+    if (scope) scopes.push(scope);
   }
   return scopes;
 }
 
-/** Notices for selected engines whose descriptors do not manage successor support hooks. */
-export function unsupportedHookNotes(engines, descriptors = INSTALL_ENGINES, contextFor = null) {
+/**
+ * Notices for selected engines whose descriptors do not manage successor
+ * support hooks, and, when `host` is given, for hook-bearing engines whose
+ * `hookScope` is null on that host.
+ */
+export function unsupportedHookNotes(engines, descriptors = INSTALL_ENGINES, contextFor = null, host = null) {
   const selected = new Set(engines);
   const notes = [];
   for (const descriptor of descriptors) {
-    if (!selected.has(descriptor.id) || descriptor.hasSupportHooks) continue;
+    if (!selected.has(descriptor.id)) continue;
+    // A hook-bearing engine is unsupported only on a host where it has no
+    // hook scope; an unusable environment is reported by hook resolution.
+    if (descriptor.hasSupportHooks && !(host && unmanagedOn(descriptor, host))) continue;
     const note =
       typeof descriptor.unsupportedHookNote === 'function'
         ? descriptor.unsupportedHookNote(typeof contextFor === 'function' ? contextFor(descriptor) : (contextFor ?? {}))
@@ -327,6 +352,15 @@ export function unsupportedHookNotes(engines, descriptors = INSTALL_ENGINES, con
     notes.push(note ?? `hooks note ${descriptor.id}: successor support hooks are not managed for ${descriptor.id} yet`);
   }
   return notes;
+}
+
+function unmanagedOn(descriptor, host) {
+  if (typeof descriptor.hookScope !== 'function') return false;
+  try {
+    return descriptor.hookScope(host) === null;
+  } catch {
+    return false;
+  }
 }
 
 /** True when `command` resolves to an executable file on `host.env.PATH`. */

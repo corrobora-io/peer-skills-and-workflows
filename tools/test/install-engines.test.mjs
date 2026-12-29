@@ -180,7 +180,7 @@ test('built-in engine descriptors are deeply frozen while replacement descriptor
   const host = { platform: 'linux', env: {}, home: '/home/tester' };
   assert.deepEqual(
     supportHookScopes(host).map((scope) => scope.engine),
-    ['codex', 'claude', 'antigravity'],
+    ['codex', 'claude', 'antigravity', 'copilot'],
   );
 
   const customDescriptors = [
@@ -1034,7 +1034,7 @@ test('CLI rejects unknown --engine values and unknown flags with exit 2', () => 
   assert.equal(badFlag.status, 2);
 });
 
-test('copilot links the shared ~/.agents/skills by default, $COPILOT_HOME/skills for an absolute home, and manages no hooks', () => {
+test('copilot links the shared ~/.agents/skills by default, $COPILOT_HOME/skills for an absolute home, and manages its dedicated successor hook file', () => {
   // external-ref: synthetic macOS home and Copilot home paths for descriptor resolution
   const home = '/Users/tester';
   const unset = { platform: 'darwin', env: {}, home };
@@ -1043,8 +1043,17 @@ test('copilot links the shared ~/.agents/skills by default, $COPILOT_HOME/skills
   assert.deepEqual(copilot.skillScopes, [
     { engine: 'copilot', engines: ['copilot'], dir: path.posix.join(home, '.agents', 'skills') },
   ]);
-  assert.deepEqual(copilot.hookEngines, []);
-  assert.deepEqual(supportHookScopes(unset, ['copilot']), []);
+  assert.deepEqual(copilot.hookEngines, ['copilot']);
+  assert.deepEqual(supportHookScopes(unset, ['copilot']), [
+    {
+      engine: 'copilot',
+      file: path.posix.join(home, '.copilot', 'hooks', 'peer-successor.json'),
+      receiptFile: path.posix.join(home, '.copilot', HOOK_RECEIPT_NAME),
+    },
+  ]);
+  // Windows Copilot hooks are unverified, so none are managed there.
+  // external-ref: synthetic Windows home path for the unverified-platform hook scope check
+  assert.deepEqual(supportHookScopes({ platform: 'win32', env: {}, home: 'C:\\Users\\tester' }, ['copilot']), []);
 
   // One physical shared directory, counted once, whichever engines read it.
   const shared = resolveEngines({ requested: ['copilot', 'codex', 'antigravity'], host: unset });
@@ -1052,7 +1061,7 @@ test('copilot links the shared ~/.agents/skills by default, $COPILOT_HOME/skills
     shared.skillScopes.map((scope) => [scope.dir, scope.engines]),
     [[path.posix.join(home, '.agents', 'skills'), ['codex', 'antigravity', 'copilot']]],
   );
-  assert.deepEqual(shared.hookEngines, ['codex', 'antigravity']);
+  assert.deepEqual(shared.hookEngines, ['codex', 'antigravity', 'copilot']);
 
   const customHome = path.posix.join(home, 'dev-copilot');
   const custom = { platform: 'darwin', env: { COPILOT_HOME: customHome }, home };
@@ -1067,11 +1076,7 @@ test('copilot links the shared ~/.agents/skills by default, $COPILOT_HOME/skills
     ['codex', 'claude', 'antigravity', 'copilot'],
   );
 
-  const [note, ...others] = unsupportedHookNotes(['copilot']);
-  assert.deepEqual(others, []);
-  assert.match(note, /copilot/);
-  assert.match(note, /success(ion|or)/i);
-  assert.match(note, /unavailable|not supported|unsupported/i);
+  assert.deepEqual(unsupportedHookNotes(['copilot']), []);
 });
 
 test('COPILOT_HOME rejects empty or relative overrides before mutation, keeps unrelated explicit engines independent, deduplicates aliases, and guards shared unlinks', () => {
@@ -1224,7 +1229,7 @@ test('copilot check warns about other possible skill providers without failing o
 
 test('copilot reports effective destinations, enforces shared-link detection/ownership/unlink lifecycle, and stays isolated from other engines', () => {
   // 1. Explicit default home ($HOME/.copilot) links into $HOME/.copilot/skills, prints effective destination,
-  // prints succession-unsupported note for workflow (not writing), and prints no Codex instructions.
+  // installs the dedicated successor hook file for workflow (not writing), and prints no Codex instructions.
   const home = path.join(scratch, 'copilot-lifecycle');
   fs.mkdirSync(home, { recursive: true });
   const explicitDefault = path.join(home, '.copilot');
@@ -1239,10 +1244,10 @@ test('copilot reports effective destinations, enforces shared-link detection/own
 
   const wfLink = runCli(home, ['link', 'workflow', '--engine', 'copilot'], { COPILOT_HOME: explicitDefault });
   assert.equal(wfLink.status, 0, wfLink.stderr);
-  assert.match(wfLink.stdout, /hooks note copilot:/);
+  assert.match(wfLink.stdout, /^hooks installed .*peer-successor\.json/m);
   assert.doesNotMatch(wfLink.stdout, /developer_instructions/);
-  assert.equal(fs.existsSync(path.join(explicitDefault, 'hooks')), false);
-  assert.equal(fs.existsSync(path.join(explicitDefault, HOOK_RECEIPT_NAME)), false);
+  assert.deepEqual(fs.readdirSync(path.join(explicitDefault, 'hooks')), ['peer-successor.json']);
+  assert.equal(fs.existsSync(path.join(explicitDefault, HOOK_RECEIPT_NAME)), true);
 
   // Unlink workflow leaves writing skills intact.
   const wfUnlink = runCli(home, ['unlink', 'workflow', '--engine', 'copilot'], { COPILOT_HOME: explicitDefault });
@@ -1326,8 +1331,8 @@ test('copilot-only operations preserve other engines settings, receipts and skil
       for (const rel of links) assert.match(entries[rel], /^link /, `${rel} is a link`);
     }
   };
-  // Runs Copilot-only commands, checking exit status, Copilot's own links, absent Copilot hooks and receipt,
-  // and the unchanged snapshot of everything else after each command.
+  // Runs Copilot-only commands, checking exit status, Copilot's own links, that Copilot hooks are only
+  // Peer's dedicated file with its receipt, and the unchanged snapshot of everything else after each command.
   const runCopilotOnly = ({ scenario, home, env, copilotHome, destination, excluded, steps }) => {
     const before = snapshot(home, excluded);
     for (const { args, status, links } of steps) {
@@ -1336,8 +1341,17 @@ test('copilot-only operations preserve other engines settings, receipts and skil
       assert.equal(result.status, status, `${label}\n${result.stdout}\n${result.stderr}`);
       if (status === 1) assert.match(result.stderr, /refusing unlink/, label);
       if (links) assert.deepEqual(linkNames(destination), [...links].sort(), `${label}: Copilot links`);
-      assert.equal(fs.existsSync(path.join(copilotHome, 'hooks')), false, `${label}: no Copilot hooks`);
-      assert.equal(fs.existsSync(path.join(copilotHome, HOOK_RECEIPT_NAME)), false, `${label}: no Copilot receipt`);
+      const hookDir = path.join(copilotHome, 'hooks');
+      const hookFiles = fs.existsSync(hookDir) ? fs.readdirSync(hookDir) : [];
+      assert.ok(
+        hookFiles.every((name) => name === 'peer-successor.json'),
+        `${label}: only Peer's Copilot hook file: ${hookFiles}`,
+      );
+      assert.equal(
+        fs.existsSync(path.join(copilotHome, HOOK_RECEIPT_NAME)),
+        hookFiles.length > 0,
+        `${label}: Copilot receipt accompanies the owned hook file`,
+      );
       assert.deepEqual(snapshot(home, excluded), before, `${label}: other engines unchanged`);
     }
   };
@@ -1515,62 +1529,32 @@ test('provider warnings use the installer skill selection, expanding dependencie
   );
 });
 
-test('a Copilot workflow link says the skills are linked, succession is unavailable and no hooks or receipts changed', () => {
-  const home = path.join(scratch, 'copilot-succession-note');
-  const copilotHome = path.join(home, '.copilot');
-  fs.mkdirSync(copilotHome, { recursive: true });
-  const result = runCli(home, ['link', 'workflow', '--engine', 'copilot'], { COPILOT_HOME: copilotHome });
-  assert.equal(result.status, 0, result.stderr);
-  const notes = result.stdout.split(/\r?\n/).filter((line) => line.startsWith('hooks note copilot: '));
-  assert.equal(notes.length, 1, result.stdout);
-  const [note] = notes;
-  assert.match(note, /\blinked\b/, `note must say the skills are linked: ${note}`);
-  assert.match(note, /succession is unavailable in Copilot/, `note must say succession is unavailable: ${note}`);
-  assert.match(note, /no Copilot hooks or ownership receipts (were )?changed/, note);
-  assert.equal(fs.existsSync(path.join(copilotHome, HOOK_RECEIPT_NAME)), false);
-});
-
-test('the Copilot succession note reports a linked successor only after an owned link, and never on check', () => {
-  const linkedNote =
-    'hooks note copilot: the successor skill is linked, but succession is unavailable in Copilot; no Copilot hooks or ownership receipts were changed';
-  const failedLinkNote =
-    'hooks note copilot: succession is unavailable in Copilot; no Copilot hooks or ownership receipts were changed';
-  const checkNote =
-    'hooks note copilot: succession is unavailable in Copilot; no Copilot hooks or ownership receipts are managed';
-  const notesIn = (result) => result.stdout.split(/\r?\n/).filter((line) => line.startsWith('hooks note copilot: '));
-
-  // 1. A successful link keeps the confirmation, and a check of that link stays neutral.
-  const home = path.join(scratch, 'copilot-note-linked');
+test('a Copilot workflow link installs the successor hook file only after an owned successor link', () => {
+  // 1. A successful link installs the owned file and receipt, and check confirms them.
+  const home = path.join(scratch, 'copilot-hooks-linked');
   const copilotHome = path.join(home, '.copilot');
   fs.mkdirSync(copilotHome, { recursive: true });
   const env = { COPILOT_HOME: copilotHome };
   const linked = runCli(home, ['link', 'workflow', '--engine', 'copilot'], env);
   assert.equal(linked.status, 0, linked.stdout + linked.stderr);
-  assert.deepEqual(notesIn(linked), [linkedNote]);
+  assert.doesNotMatch(linked.stdout, /hooks note copilot/);
+  assert.match(linked.stdout, /^hooks installed .*peer-successor\.json/m);
+  assert.equal(fs.existsSync(path.join(copilotHome, HOOK_RECEIPT_NAME)), true);
   const checked = runCli(home, ['check', 'workflow', '--engine', 'copilot'], env);
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
-  assert.deepEqual(notesIn(checked), [checkNote]);
+  assert.match(checked.stdout, /^hooks ok .*peer-successor\.json/m);
 
-  // 2. A foreign occupant at successor fails the link without claiming the skill is linked.
-  const foreignHome = path.join(scratch, 'copilot-note-foreign');
+  // 2. A foreign occupant at successor fails the link and leaves Copilot hooks and receipt absent.
+  const foreignHome = path.join(scratch, 'copilot-hooks-foreign');
   const foreignCopilot = path.join(foreignHome, '.copilot');
   const foreign = path.join(foreignCopilot, 'skills', 'successor');
   fs.mkdirSync(foreign, { recursive: true });
   const blocked = runCli(foreignHome, ['link', 'workflow', '--engine', 'copilot'], { COPILOT_HOME: foreignCopilot });
   assert.equal(blocked.status, 1, blocked.stdout + blocked.stderr);
   assert.match(blocked.stderr, /skipped .*successor/);
-  assert.deepEqual(notesIn(blocked), [failedLinkNote]);
   assert.equal(fs.lstatSync(foreign).isDirectory(), true);
+  assert.equal(fs.existsSync(path.join(foreignCopilot, 'hooks')), false);
   assert.equal(fs.existsSync(path.join(foreignCopilot, HOOK_RECEIPT_NAME)), false);
-
-  // 3. A check with successor missing fails and stays neutral.
-  const emptyHome = path.join(scratch, 'copilot-note-missing');
-  const emptyCopilot = path.join(emptyHome, '.copilot');
-  fs.mkdirSync(emptyCopilot, { recursive: true });
-  const missing = runCli(emptyHome, ['check', 'workflow', '--engine', 'copilot'], { COPILOT_HOME: emptyCopilot });
-  assert.equal(missing.status, 1, missing.stdout + missing.stderr);
-  assert.match(missing.stdout + missing.stderr, /successor is not linked/);
-  assert.deepEqual(notesIn(missing), [checkNote]);
 });
 
 test('Claude-only unlink on an invalid COPILOT_HOME refuses owned link removal, is a no-op when unowned, and still removes owned hooks and receipts', () => {

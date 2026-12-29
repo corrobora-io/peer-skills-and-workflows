@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { checkReferences, PACKAGE_SKILLS, referencesIn } from './install.mjs';
-import { repeatedMember } from './json-members.mjs';
+import { hasCanonicalNumbers, repeatedMember } from './json-members.mjs';
 import { isWithin } from './paths.mjs';
 import { parseArchiveReleaseUrl, SEMVER, SHA256_HEX } from './plugin-archive-format.mjs';
 import {
@@ -14,12 +14,14 @@ import {
   ANTIGRAVITY_PLUGIN_HOOKS_FILE,
   PAYLOAD_DIRECTORY,
 } from './plugin-payload.mjs';
+import { COPILOT_HOOK_EVENTS, COPILOT_HOOK_TIMEOUT_SEC } from './successor-hook-events.mjs';
 
 const EVENTS = ['SessionStart', 'Stop', 'UserPromptSubmit'];
+const COPILOT_EVENTS = Object.keys(COPILOT_HOOK_EVENTS);
 /** Copilot CLI's catalog at the checkout root and its manifest inside the payload. */
 const COPILOT_CATALOG = '.github/plugin/marketplace.json';
 const COPILOT_MANIFEST = '.github/plugin/plugin.json';
-/** Copilot's explicit, empty hook declaration: Peer registers no Copilot hooks. */
+/** Copilot's explicit hook declaration: Peer's three-event Copilot successor hooks. */
 const COPILOT_HOOKS = './hooks/copilot.json';
 /** Portable plugin directory Copilot reads before `.github/plugin/`. */
 const COPILOT_SHADOW_DIRECTORY = '.plugin';
@@ -149,6 +151,7 @@ export function checkPluginPackage({ sourceRoot, out }) {
         if (!(error instanceof SyntaxError)) throw error;
         throw new Error(`${relative}: invalid JSON: ${error.message}`, { cause: error });
       }
+      requireCondition(hasCanonicalNumbers(text), `${relative}: noncanonical numeric literal`);
       // JSON.parse keeps only the last of repeated members; refuse the ambiguity.
       const repeated = repeatedMember(text);
       requireCondition(repeated === null, `${relative}: duplicate member ${memberPath(repeated?.path ?? [])}`);
@@ -275,14 +278,28 @@ export function checkPluginPackage({ sourceRoot, out }) {
       typeof copilotManifest.description === 'string' && copilotManifest.description.trim() !== '',
       `${COPILOT_MANIFEST}: description is required`,
     );
-    // The explicit empty declaration replaces Copilot's default discovery of
-    // the root hooks.json, which belongs to Antigravity.
+    // The explicit hook declaration replaces Copilot's default discovery of
+    // the root hooks.json (which belongs to Antigravity) with Peer's Copilot
+    // successor hooks.
     component(copilotManifest.hooks);
     requireCondition(copilotManifest.hooks === COPILOT_HOOKS, `${COPILOT_MANIFEST}: hooks must be ${COPILOT_HOOKS}`);
     const copilotHooks = read(COPILOT_HOOKS);
     fields(copilotHooks, ['version', 'hooks'], COPILOT_HOOKS);
     requireCondition(copilotHooks.version === 1, `${COPILOT_HOOKS}: version must be 1`);
-    fields(copilotHooks.hooks, [], `${COPILOT_HOOKS}: hooks`);
+    fields(copilotHooks.hooks, COPILOT_EVENTS, `${COPILOT_HOOKS}: hooks`);
+    for (const event of COPILOT_EVENTS) {
+      const expected = [
+        {
+          type: 'command',
+          bash: `node "\${COPILOT_PLUGIN_ROOT}/tools/successor.mjs" hook --engine copilot --event ${event}`,
+          timeoutSec: COPILOT_HOOK_TIMEOUT_SEC,
+        },
+      ];
+      requireCondition(
+        isDeepStrictEqual(copilotHooks.hooks[event], expected),
+        `${COPILOT_HOOKS}: ${event} must run exactly one quoted copilot successor command through COPILOT_PLUGIN_ROOT`,
+      );
+    }
     const agyManifestPath = '.antigravity-plugin/plugin.json';
     const agyManifest = read(agyManifestPath);
     fields(agyManifest, ['name', 'version', 'description'], agyManifestPath);

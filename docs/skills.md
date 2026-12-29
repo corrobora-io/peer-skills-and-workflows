@@ -71,9 +71,23 @@ enabled explicitly; discussing context limits does not enable it. Handoffs
 retain task-scoped original messages in chain records that persist after the
 task ends; treat those records as potentially sensitive.
 
-The plugin and the linked workflow set provide succession hooks for Claude,
-Codex and Antigravity. Review new or changed Codex definitions in `/hooks` and
-verify live delivery for the active engine. See
+The plugin and the linked workflow set provide
+succession hooks for Claude, Codex, Antigravity and Copilot.
+Review new or changed Codex definitions in `/hooks` and
+verify live delivery for the active engine.
+
+On Copilot, applied root manual (`/compact`) and `threshold` (automatic)
+compactions count toward the compaction limit. A compaction Copilot records as
+failed adds nothing and leaves existing compaction observability unchanged
+(neither raising nor clearing a warning); any other unfamiliar root compaction
+result or trigger does not count and is reported as not established. If the log
+contains a message Peer does not recognize, new turns stop counting. The turn
+limit then will not trigger unless the turns already counted have reached it;
+the reminder says so, and you can request a handoff. Peer ignores Copilot's
+exact empty-content root memory record (including observed active repository
+memory, which places cited facts only in `transformedContent`). Copilot
+reminders are unavailable on Windows, and some surfaces—including other
+automatic compaction triggers and unguided Orca handoff—remain unverified. See
 [installation](installation.md) and the
 [mechanics reference](../skills/successor/references/mechanics.md).
 

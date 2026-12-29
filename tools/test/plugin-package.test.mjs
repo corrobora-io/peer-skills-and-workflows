@@ -253,7 +253,8 @@ test('Copilot Git-backed marketplace catalog and payload manifest follow the unv
   const sourceHooks = read('hooks/copilot.json');
   const payloadHooks = read('plugins/peer/hooks/copilot.json');
   assert.deepEqual(payloadHooks, sourceHooks);
-  assert.deepEqual(payloadHooks, { version: 1, hooks: {} });
+  assert.equal(payloadHooks.version, 1);
+  assert.deepEqual(Object.keys(payloadHooks.hooks).sort(), ['agentStop', 'sessionStart', 'userPromptSubmitted']);
 
   const { checkPluginPackage } = await import(path.join(root, 'tools/lib/plugin-package.mjs'));
   for (const target of [catalogPath, payloadManifestPath]) {

@@ -8,9 +8,11 @@ set and the plugin can both run successor hooks. Linked skills in
 
 GitHub Copilot CLI (`copilot`) installs the plugin from its own Git-backed
 catalog or uses linked skills, on macOS. With `COPILOT_HOME` unset, Copilot
-shares `~/.agents/skills` with Codex and Antigravity. Peer installs no Copilot
-hooks, so succession does not run in Copilot sessions yet. A copy loaded before
-Copilot had its own manifest could run Claude Code's hooks; replace it as
+shares `~/.agents/skills` with Codex and Antigravity. Successor hooks reach Copilot from
+the plugin's `hooks/copilot.json` or from a linked `workflow` installation;
+[Successor support hooks](#successor-support-hooks) describes the hook layout and current limits. A
+copy loaded before Copilot had its own manifest could run Claude Code's hooks;
+replace it as
 [Retire an older Copilot copy](#retire-an-older-copilot-copy) describes.
 
 Both modes need Node.js 22 or later. The binding tools require Git 2.31 or
@@ -97,12 +99,12 @@ can require fresh hook review. This layout prevents approval churn from Git
 metadata; it does not disable content-bound approval.
 
 In Copilot, select a packaged skill by name or let a matching request select
-it. The Copilot manifest declares `hooks/copilot.json`, an empty hook file.
-Without that declaration Copilot would also read the payload's root
-`hooks.json`, which belongs to Antigravity. The declaration replaces that
-default discovery, so Copilot loads no Peer hook. Your own Copilot hooks keep
-running. Successor reminders and transfer for Copilot sessions are not
-available yet.
+it. The Copilot manifest declares `hooks/copilot.json`, which registers
+successor's `sessionStart`, `userPromptSubmitted` and `agentStop` commands
+through `COPILOT_PLUGIN_ROOT`. Without that declaration Copilot would also read
+the payload's root `hooks.json`, which belongs to Antigravity. The declaration
+replaces that default discovery. Your own Copilot hooks keep running. Without
+an enabled succession chain the hooks return nothing.
 
 To try the plugin beside a linked installation, set an absolute, disposable
 `CODEX_HOME` or `CLAUDE_CONFIG_DIR` for those commands and sessions, or use a
@@ -253,16 +255,13 @@ For **Copilot**, one session can read the same skill from several places:
 `~/.agents/skills` (shared with Codex and Antigravity while `COPILOT_HOME` is
 unset), `$COPILOT_HOME/skills` or `~/.copilot/skills`, the installed plugin, a
 `--plugin-dir` mount and the project's `.github/skills/`. With a separate
-absolute `COPILOT_HOME`, Copilot CLI 1.0.117 did not read `~/.agents/skills` at
-all. Setting `COPILOT_HOME` to `~/.copilot` itself was not tested; if you do,
-check the effective sources with `copilot skill list --json`. That version
-listed one provider per skill name. A project skill was listed ahead of
-personal skills, a personal skill in the Copilot home ahead of
-`~/.agents/skills`, and `~/.agents/skills` ahead of the installed plugin.
-Sessions loaded the same winners: the personal skill over the shared link, and
-the shared link over an enabled or a disabled plugin. A listing can hide a
-shadowed copy, and this order is observed behavior, not a documented contract.
-Keep one provider per skill:
+absolute `COPILOT_HOME`, Copilot CLI 1.0.117 does not read `~/.agents/skills`
+at all. Setting `COPILOT_HOME` to `~/.copilot` itself is untested; if you do,
+check the effective sources with `copilot skill list --json`. That version uses
+one provider per skill name, in this order: project skills, the Copilot home,
+`~/.agents/skills`, then the installed plugin. A listing can hide a shadowed
+copy, and this order is observed behavior, not a documented contract. Keep one
+provider per skill:
 
 - Read the local warnings that `link --engine copilot` prints, or run the
   read-only `node tools/install.mjs check --engine copilot` to see them again.
@@ -281,15 +280,18 @@ Keep one provider per skill:
   under [Linked checkout](#linked-checkout)). In that case, choose one of two
   paths:
   - Unlink for every engine that shares `~/.agents/skills` by naming them
-    explicitly, for example `node tools/install.mjs unlink --engine codex --engine copilot`;
-    this also removes those engines' linked skills and, because no set is named,
-    this checkout's successor hooks and ownership receipts for the named
-    hook-bearing engines (Codex and Antigravity), leaving unrelated hook entries
-    in place. Rerunning `link` (even for Codex or Antigravity alone) restores
-    those links, hooks and receipts, but also repopulates `~/.agents/skills`
-    and brings back the Copilot overlap while `COPILOT_HOME` is unset; as
-    `link` prompts, review the Codex definitions in `/hooks` and trust any that
-    Codex shows as new or changed. Use the next path to keep linked Codex or
+    explicitly, for example `node tools/install.mjs unlink --engine codex --engine copilot`,
+    adding `--engine antigravity` if Antigravity is detected. This removes those
+    engines' linked skills and, because no set is named, this checkout's
+    successor hooks and ownership receipts for each named engine whose hooks the
+    installer manages on this host: Codex, Antigravity and, except on Windows,
+    Copilot. Unrelated hook entries and other files in the Copilot home's
+    `hooks/` directory stay in place. Rerunning `link` restores hooks and
+    receipts only for the engines linked in that command, but even for Codex or
+    Antigravity alone it repopulates `~/.agents/skills` and brings back the
+    Copilot overlap while `COPILOT_HOME` is unset. When you relink Codex, review
+    its definitions in `/hooks` as `link` prompts and trust any that Codex shows
+    as new or changed. Use the next path to keep linked Codex or
     Antigravity setups without that overlap.
   - Keep the shared links for Codex or Antigravity and run Copilot with a
     separate absolute `COPILOT_HOME`. That home has its own plugins, settings
@@ -306,6 +308,14 @@ under [Linked checkout](#linked-checkout)); otherwise remove the conflicting
 plugin (`agy plugin uninstall peer`, `claude plugin uninstall peer@peer`,
 `codex plugin remove peer@peer` or `copilot plugin uninstall peer@peer`).
 Nothing removes either installation automatically.
+
+For **Copilot hooks**, the plugin and a linked `workflow` installation both
+register successor commands, and Copilot runs both without deduplicating so
+`userPromptSubmitted` reminders arrive twice (`sessionStart` reminders did so
+on an earlier CLI build and may still). To find
+which source delivered a reminder, compare the `SKILL.md` path in the delivered
+notice with the plugin's installed copy and the checkout. Remove one source
+yourself; the installer and plugin never change each other.
 
 #### Retire an older Copilot copy
 
@@ -391,37 +401,36 @@ and is outside Plan 0006.
   handoff still apply. Original instruction capture uses the JSONL files. Use
   the explicit observer check when hook delivery is uncertain.
   [Successor mechanics](../skills/successor/references/mechanics.md#hook-reminders).
-- **GitHub Copilot CLI (`1.0.117`, Git-backed `./plugins/peer`).** In
-  disposable `HOME` and `COPILOT_HOME` directories, the CLI added the catalog
-  from a loopback smart-HTTP Git remote and installed all sixteen skills. A
-  marketplace refresh left the installed copy at the first commit;
-  `copilot plugin update` moved it to the second, and `bind.mjs inspect` on the
-  installed copy reported the changed digest. With the remote stopped, both
-  update commands failed and the second commit stayed active. Disable, enable,
-  uninstall and marketplace removal passed. `/env` on the marketplace install,
-  a `--plugin-dir` mount, linked `~/.agents/skills` and linked
-  `$COPILOT_HOME/skills` listed sixteen Peer skills from the expected source
-  and only a separate test hook, with no hook errors in the loader logs. Fresh
-  sessions with hooks enabled on those routes and a project override ran the
-  test hook at session start, prompt submission, agent stop and session end,
-  and no Peer hook ran. `write-for-humans` read its bundled reference from the
-  selected copy. Through the installed plugin and the linked routes,
-  `bind-agent-workflow` loaded from that copy and ran its `tools/bind.mjs` for
-  a read-only check. Marked sessions confirmed the provider order under
-  [Overlap](#overlap). The marketplace and `--plugin-dir` sessions that
-  established the reference read used a disposable `COPILOT_HOME` but the
-  tester's own `HOME`. Copilot's command-line auto-update replaced the CLI during these
-  checks, and the new build failed to start on this machine. Later sessions
-  used a separately installed `1.0.117` with auto-update off.
+- **GitHub Copilot CLI (`1.0.117`, macOS `x86_64`, Git-backed `./plugins/peer`
+  and linked installs).** Supported routes cover marketplace registration,
+  install, update, disable, enable, uninstall and marketplace removal; local
+  `--plugin-dir` loading; and linked installation in `~/.agents/skills` or a
+  separate absolute `$COPILOT_HOME/skills` (setting `COPILOT_HOME` explicitly
+  to `~/.copilot` remains untested natively). Copilot lists all sixteen skills
+  from the active copy, and skills can read their bundled references and run
+  their bundled tools from it, under the provider order in [Overlap](#overlap). `copilot plugin marketplace update` refreshes
+  the catalog without changing an installed copy, `copilot plugin update`
+  updates the installed copy to the catalog's current source, and a failed
+  update leaves the active copy intact ([Update](#update)). Copilot's CLI
+  auto-update can replace the binary during a session; disable it
+  (`--no-auto-update`, `COPILOT_AUTO_UPDATE=false`) for reproducible checks.
+  On Intel macOS (`x86_64`), native builds `1.0.128` and `1.0.129` abort in
+  `dyld` thread-local setup at startup; no minimum CLI version or user
+  downgrade is required. See [Successor support hooks](#successor-support-hooks) for
+  hook routes and remaining Copilot succession limits.
 - **Other unverified surfaces.** Antigravity App and IDE, Codex and Claude desktop apps,
   private-repository authentication, native CLI execution on Linux and
   Windows, other client versions, live-session hot reload, and Codex trust
   through the `/hooks` screen. For Copilot: installation from the GitHub
   remote itself, Copilot in VS Code and other IDEs, the Copilot coding agent
-  and the Copilot App, and Copilot succession.
+  and the Copilot App. For Copilot succession: other automatic compaction
+  triggers beyond `threshold`, rewind across an automatic compaction, live
+  transfer amendment and recovery, other memory sources, and a handoff Copilot
+  completes without an outside driver remain unverified (see
+  [successor mechanics](../skills/successor/references/mechanics.md#hook-reminders)).
 
-Across checked installs, installed payload digests from `bind.mjs inspect`
-matched the generated payload without claiming its parent repository's commit.
+`bind.mjs inspect` reports the installed payload's digest without claiming its
+parent repository's commit.
 
 ## Codex environment
 
@@ -587,23 +596,106 @@ when `codex` is selected. An absolute `CLAUDE_CONFIG_DIR` changes Claude's
 settings and skill directories. User hooks apply across repositories; sessions
 without an enabled succession chain receive no instructions from them.
 Writing-only operations do not install, check or remove these hooks. For Copilot,
-the installer creates, checks and removes no hooks or receipts. A `workflow`
-selection prints a note that succession is unavailable in Copilot: on `link`,
-it confirms that the `successor` skill is linked only when this checkout's link
-is in place and notes that no Copilot hooks or ownership receipts were changed;
-on `check`, it notes that no Copilot hooks or ownership receipts are managed.
-In a mixed call only the selected hook-bearing engines manage hooks, and only a
-Codex selection prints the Codex setting.
+which loads every JSON file in its `hooks/` directory, the installer owns one
+whole file, `$COPILOT_HOME/hooks/peer-successor.json` (`~/.copilot/hooks/` when
+`COPILOT_HOME` is unset), and keeps its receipt in that home, outside `hooks/`.
+An identical pre-existing file is reused without being owned; a changed or
+foreign file is refused and preserved. `unlink workflow` deletes only the owned
+file and its receipt and leaves other hook files, such as Orca's, untouched. On
+Windows the installer manages no Copilot hooks, because Copilot's hook shell
+there is unverified; Copilot successor reminders are unavailable there, and
+`link` and `check` print a note stating this. In a mixed call only the selected
+hook-bearing engines manage hooks, and only a Codex selection prints the Codex
+setting.
+
+Copilot support depends on the record and hook shapes described here, not on
+the CLI version. They are established for CLI `1.0.117` on macOS with linked
+hooks, a local `--plugin-dir`, or local Git marketplace hooks (duplicate
+`sessionStart` reminders with both sources active were observed only on an
+earlier CLI build; installation from GitHub itself and other versions and
+routes remain unverified). In headless prompt mode with a local
+`--plugin-dir`, pass `--trust-folder`; hooks may not run in an untrusted
+directory without it. See
+[successor mechanics](../skills/successor/references/mechanics.md#hook-reminders)
+for the full statement of established routes and unverified surfaces. On Intel
+macOS (`x86_64`), native Copilot CLI builds `1.0.128` and `1.0.129` abort in
+`dyld` thread-local setup at startup; no minimum CLI version or user downgrade
+is required.
+
+Successor observes Copilot's `session-state/<id>/events.jsonl` read-only and
+retains root `user.message` `data.content` and provenance, never Copilot's
+`transformedContent` additions or hook records. A queued message naming an
+earlier root prompt is captured and indexed for reconciliation unless its
+content is byte-identical to the `output.reason` of a successful root
+blocking `agentStop` hook invocation recorded between the originating root
+prompt and the queued message. That exception covers one message identity per
+blocking hook invocation. Matching messages with attachments (any `attachments`
+value except an absent field or an empty array), no usable identity, or missing
+or conflicting stop identities are still captured for reconciliation. Root
+`session.info` `rewind` markers at or after `--from-line` are also indexed for
+reconciliation while surviving text stays verbatim and strict changed-prefix
+refusal protects already-captured bytes; intact `fork` markers add no
+limitation (rewind across an automatic compaction remains unverified). See
+[original instruction evidence](../skills/successor/references/mechanics.md#original-instruction-evidence).
+Applied root manual (`/compact`) and `threshold` (automatic) compaction records
+count toward the compaction limit. A compaction Copilot records as failed adds
+nothing and leaves existing compaction observability unchanged (neither raising
+nor clearing a warning); a root completion with any other unfamiliar result or
+trigger does not count and is reported as not established (while succession is
+not due, start and prompt reminders say that the compaction limit may not
+trigger and that you can request a handoff). Other automatic compaction
+triggers remain unverified. Peer ignores Copilot's exact empty-content root
+`data.source` `memory` record (observed active repository memory keeps
+`data.content` empty and places cited facts only in `transformedContent`; any
+other memory record follows the ordinary rules for its delivery and identity).
+Only an unrecognized delivery leaves new turns unverified: the turn limit then
+will not trigger unless the turns already counted have reached it, and the
+user can request a handoff.
 
 The installer records entries it adds in
-`.peer-skills-and-workflows-successor-hooks.json` beside each settings file.
+`.peer-skills-and-workflows-successor-hooks.json` beside each settings file (for
+Copilot, in `$COPILOT_HOME` or `~/.copilot`, outside `hooks/`).
 Keep these receipts so `unlink` can remove only owned entries. Pre-existing
-matching hooks are reused and remain after uninstall. Rerunning `link` repairs
-missing owned entries; after a move it updates owned hooks when the former skill
-target is missing. Working installations from another checkout, changed
-definitions, malformed settings and overlapping locks are reported and
-preserved. If hook removal fails, skill links remain for reconciliation. Empty
-settings files may remain after removal.
+matching hooks are reused and remain after uninstall. If receipt publication
+fails after creating Copilot's `peer-successor.json`, the installer removes
+that newly created file only while its device, inode and bytes still match, and
+never changes a conflicting receipt. If only temporary-file cleanup fails, `link`
+reports failure but keeps the hook file and its receipt; remove the `.tmp` files
+it names. While a `.lock` file exists, including one that could not be removed,
+`link` and `unlink` refuse to change the hooks or their receipt. Remove the lock
+only after confirming that no installer is running, then rerun the same command. A
+hard kill (`SIGKILL`) between the two writes can leave an unrecorded file that
+a later `link` reuses conservatively without adopting ownership. Rerunning
+`link` repairs missing owned entries; after a move it updates owned hooks when
+the former skill target is missing. Working installations from another
+checkout, changed definitions, malformed settings and overlapping locks are
+reported and preserved. For Copilot, `check` and `link` name another checkout
+that owns the hooks before giving any advice about the file; unlink there first.
+Otherwise they direct an unedited out-of-date or missing file to `link`, and a
+foreign, edited or malformed file to restoring the installed definition or
+removing the file before `link`. If hook removal fails, skill links remain for
+reconciliation. Empty settings files may remain after removal.
+
+If Copilot's receipt is damaged or edited, `check`, `link` and `unlink` refuse
+and keep the damaged receipt (and `peer-successor.json`, when present), because
+the receipt can no longer show who owns `peer-successor.json`. Restore a valid
+receipt if you have one and rerun the command. Otherwise follow these steps,
+starting at step 3 if `peer-successor.json` is absent:
+
+1. Read the commands in `peer-successor.json` to see which checkout they name.
+   If it is another checkout, resolve the hooks there first.
+2. From that owning checkout, compare `peer-successor.json` with the output of
+   `node tools/successor.mjs hook-config --engine copilot`. A match means the
+   file is unedited, but does not show who placed it. A difference can be an
+   edit or only another Node path, so keep the file and inspect it.
+3. Remove the damaged receipt. If `peer-successor.json` exists, remove it too
+   only if it is Peer's unedited file and you did not place it there yourself.
+4. Run `node tools/install.mjs link workflow --engine copilot` to keep using the
+   hooks, or rerun the same `unlink` command to finish uninstalling. While
+   Copilot shares `~/.agents/skills` with another detected engine, that command
+   must select every sharing engine or omit `--engine`; selecting only Copilot
+   is refused. The `unlink` removes the remaining workflow skill links and
+   leaves a `peer-successor.json` you kept in place.
 
 Settings updates are atomic and check the before-state; installer locks do not
 serialize outside editors. `check` verifies definitions, not runtime trust or
@@ -623,7 +715,7 @@ Both modes keep state outside the installed package:
 | Machine-local scratch and external records, macOS | `~/Library/Application Support/PeerSkillsAndWorkflows/` |
 | Same, Windows | `%LOCALAPPDATA%\PeerSkillsAndWorkflows\` |
 | Same, Linux and others | `$XDG_STATE_HOME/peer-skills-and-workflows/`, else `~/.local/state/peer-skills-and-workflows/` |
-| Linked hooks' ownership receipt | `.peer-skills-and-workflows-successor-hooks.json` beside each engine's settings |
+| Linked hooks' ownership receipt | `.peer-skills-and-workflows-successor-hooks.json` beside each engine's settings; for Copilot, in `$COPILOT_HOME` or `~/.copilot` |
 
 The binding keeps the checkout directory out of Git through the local exclude
 file; see [Binding](../workflow/BINDING.md) and [Records](../workflow/RECORDS.md).
