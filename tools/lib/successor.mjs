@@ -26,7 +26,7 @@ import {
   COPILOT_HOOK_TIMEOUT_SEC,
   decodeHookEvent,
 } from './successor-hook-events.mjs';
-import { withChainLock, withCopilotHookLock } from './successor-lock.mjs';
+import { withChainLock, withHookLock } from './successor-lock.mjs';
 import {
   amendTransferSources,
   captureSources,
@@ -355,6 +355,10 @@ export function register(s, caller, host = hostContext()) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   atomic(file, { version: 1, engine: caller.engine, session: caller.session, root: s.root });
 }
+function resolveTranscript(log) {
+  // Codex can supply an extended Windows path. Node's JS resolver treats its drive as a directory.
+  return process.platform === 'win32' && log.startsWith('\\\\?\\') ? fs.realpathSync.native(log) : fs.realpathSync(log);
+}
 // Callers may supply an explicit log after locate's marker fallback. Its root
 // identity still has to match the caller; a parent's/subagent's log is refused.
 export function currentSession({ engine, session, log, host = hostContext() }) {
@@ -371,7 +375,7 @@ export function currentSession({ engine, session, log, host = hostContext() }) {
     'current session identity is unavailable; use succession.mjs marker and locate, then supply --session and --log',
   );
   // The Copilot log is already resolved; resolving it again could follow a changed link.
-  log = engine === 'copilot' ? admitted : fs.realpathSync(log);
+  log = engine === 'copilot' ? admitted : resolveTranscript(log);
   const observed = readSessionIdentity(engine, readSessionText(engine, log), log);
   const established = establishLog(engine, log, observed, session);
   assert(established.ok, `cannot establish current session: ${established.reason}`);
@@ -807,10 +811,21 @@ export function update(root, caller, action, options = {}, host = hostContext())
   return withChainLock(root, () => applyUpdate(root, caller, action, options, host));
 }
 
+function matchesHookTranscript(transcript, expected) {
+  const actual = resolveTranscript(transcript);
+  if (actual === expected) return true;
+  // Claude can vary the casing of a Windows project folder (D--code vs d--code).
+  // Case-sensitive directories can contain both names, so verify file identity.
+  if (process.platform !== 'win32' || actual.toLowerCase() !== expected.toLowerCase()) return false;
+  const a = fs.statSync(actual, { bigint: true });
+  const b = fs.statSync(expected, { bigint: true });
+  return a.ino !== 0n && a.dev === b.dev && a.ino === b.ino;
+}
+
 function verifyHookTranscript(event, s) {
   if (event.transcript)
     assert(
-      fs.realpathSync(event.transcript) === event.ownerTranscript(s.owner.log),
+      matchesHookTranscript(event.transcript, event.ownerTranscript(s.owner.log)),
       'hook transcript differs from the recorded session log',
     );
 }
@@ -982,7 +997,7 @@ function deliverAntigravityHook(root, event, caller, skill) {
 
 // Hook adapters only observe registered sessions and return reminders. They
 // never launch/rename/close an agent or interpret task content as authority.
-// Only Copilot hooks wait for `.lock`; `lockWait` injects test hooks for that wait.
+// Active session hooks can wait for `.lock`; `lockWait` injects test hooks for that wait.
 export async function hook(engine, input, { host = hostContext(), skill, eventName, lockWait } = {}) {
   const event = decodeHookEvent(engine, input, { eventName });
   if (!event) return {};
@@ -995,10 +1010,7 @@ export async function hook(engine, input, { host = hostContext(), skill, eventNa
     const { continueOnStop, message } = hookReminder(current, received, caller, skill, observe);
     return event.output(message, continueOnStop);
   };
-  const mayWait =
-    engine === 'copilot' &&
-    s.status === 'active' &&
-    (matches(s.owner, caller) || matches(s.transfer?.successor ?? {}, caller));
+  const mayWait = s.status === 'active' && (matches(s.owner, caller) || matches(s.transfer?.successor ?? {}, caller));
   if (!mayWait) return respond(s, () => report(update(s.root, caller, 'observe', {}, host)).countsReport);
 
   const failWith = (error) => () => {
@@ -1013,10 +1025,10 @@ export async function hook(engine, input, { host = hostContext(), skill, eventNa
   // state read under the lock.
   let failed;
   try {
-    return await withCopilotHookLock(
+    return await withHookLock(
       s.root,
       () => respond(readChain(s.root), () => report(applyUpdate(s.root, caller, 'observe', {}, host)).countsReport),
-      lockWait,
+      { ...lockWait, engine },
     );
   } catch (error) {
     failed = error;
@@ -1041,9 +1053,12 @@ export function hookConfig(engine, script, executable = process.execPath, platfo
       !/["%!^&<>|\r\n]/.test(v),
       'Windows hook command path contains shell metacharacters; choose a safe installation path',
     );
+    if (engine === 'codex') return `'${v.replaceAll("'", "''")}'`;
     return `"${v}"`;
   };
-  const command = `${quote(executable)} ${quote(script)} hook --engine ${engine}`;
+  // Codex executes Windows hooks in PowerShell, which needs & to invoke a quoted path.
+  const invoke = platform === 'win32' && engine === 'codex' ? '& ' : '';
+  const command = `${invoke}${quote(executable)} ${quote(script)} hook --engine ${engine}`;
   if (engine === 'antigravity') return antigravityHookDefinitions(command);
   if (engine === 'copilot') {
     // Copilot runs the `bash` entry; only macOS has been verified, so a Windows

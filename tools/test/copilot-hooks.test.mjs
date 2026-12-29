@@ -136,7 +136,11 @@ test('Copilot hook delivery stays quiet for unregistered sessions and emits remi
   fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(workspace, { recursive: true });
   const logFile = writeCopilotLog(copilotHome, sessionId, ['First prompt']);
-  const host = { platform: process.platform, home, env: { ...process.env, HOME: home, COPILOT_HOME: copilotHome } };
+  const host = {
+    platform: process.platform,
+    home,
+    env: { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: home, COPILOT_HOME: copilotHome },
+  };
 
   // Unregistered session stays quiet.
   assert.deepEqual(
@@ -309,7 +313,7 @@ test('a Copilot hook that meets a held chain lock waits for its release and then
   }
 });
 
-test('a Copilot hook reports a lock that stays held and leaves it, while explicit commands and other engines never wait', async (t) => {
+test('a Copilot hook reports a lock that stays held and leaves it, while explicit commands fail immediately and Claude waits briefly', async (t) => {
   const { host, chains, prompt } = heldChains('lock-held', ['copilot', 'claude']);
   const [copilot, claude] = chains;
   const skill = '/opt/peer/skills/successor/SKILL.md';
@@ -333,9 +337,10 @@ test('a Copilot hook reports a lock that stays held and leaves it, while explici
     hook_event_name: 'UserPromptSubmit',
     transcript_path: claude.caller.log,
   };
+  assert.equal(watch.mock.callCount(), 0);
   const other = await hook('claude', input, { host, skill });
   assert.match(other.hookSpecificOutput.additionalContext, /EEXIST/);
-  assert.equal(watch.mock.callCount(), 0);
+  assert.equal(watch.mock.callCount(), 1);
   for (const { lock } of chains) assert.equal(fs.readFileSync(lock, 'utf8'), 'another holder');
 });
 
@@ -437,7 +442,11 @@ test('Copilot agentStop continues only when due or observation fails, staying qu
   const workspace = path.join(workDir, 'workspace');
   fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(workspace, { recursive: true });
-  const host = { platform: process.platform, home, env: { ...process.env, HOME: home, COPILOT_HOME: copilotHome } };
+  const host = {
+    platform: process.platform,
+    home,
+    env: { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: home, COPILOT_HOME: copilotHome },
+  };
   const skill = '/opt/peer/skills/successor/SKILL.md';
 
   const logFile = path.join(copilotHome, 'session-state', sessionId, 'events.jsonl');
@@ -633,7 +642,11 @@ test('Copilot agentStop blocks when due after an exact empty root memory record 
   const workspace = path.join(workDir, 'workspace');
   fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(workspace, { recursive: true });
-  const host = { platform: process.platform, home, env: { ...process.env, HOME: home, COPILOT_HOME: copilotHome } };
+  const host = {
+    platform: process.platform,
+    home,
+    env: { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: home, COPILOT_HOME: copilotHome },
+  };
   const skill = '/opt/peer/skills/successor/SKILL.md';
   const logFile = path.join(copilotHome, 'session-state', sessionId, 'events.jsonl');
   fs.mkdirSync(path.dirname(logFile), { recursive: true });
@@ -720,7 +733,7 @@ test('Copilot hook command refuses ambiguous input before it can change a decisi
   const copilotHome = path.join(workDir, 'copilot-home');
   const workspace = path.join(workDir, 'workspace');
   for (const dir of [home, workspace]) fs.mkdirSync(dir, { recursive: true });
-  const env = { ...process.env, HOME: home, COPILOT_HOME: copilotHome };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: home, COPILOT_HOME: copilotHome };
   const host = { platform: process.platform, home, env };
   const run = (engine, input, ...event) =>
     spawnSync(process.execPath, [successorTool, 'hook', '--engine', engine, ...event], {
@@ -825,7 +838,7 @@ test('Copilot hooks match a session ID exactly, so another case of a registered 
   for (const dir of [home, workspace]) fs.mkdirSync(dir, { recursive: true });
   const sessionId = 'ab12cd34-5678-49ab-8cde-0123456789ab';
   const log = writeCopilotLog(copilotHome, sessionId, ['First prompt']);
-  const host = { platform: process.platform, home, env: { COPILOT_HOME: copilotHome } };
+  const host = { platform: process.platform, home, env: { LOCALAPPDATA: home, COPILOT_HOME: copilotHome } };
   const caller = { engine: 'copilot', session: sessionId, log };
   initialize({ caller, workspace, task: 'Exact lookup', storage: 'external', turns: 2, host });
   const remind = async (session) =>
@@ -856,7 +869,11 @@ function copilotWaitFixture(label, { prompts = ['First prompt'], turns = 2 } = {
   const workspace = path.join(workDir, 'workspace');
   fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(workspace, { recursive: true });
-  const host = { platform: process.platform, home, env: { ...process.env, HOME: home, COPILOT_HOME: copilotHome } };
+  const host = {
+    platform: process.platform,
+    home,
+    env: { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: home, COPILOT_HOME: copilotHome },
+  };
   const session = crypto.randomUUID();
   const log = writeCopilotLog(copilotHome, session, prompts);
   const caller = { engine: 'copilot', session, log };

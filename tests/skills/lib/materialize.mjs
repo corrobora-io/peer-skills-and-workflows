@@ -5,11 +5,12 @@
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { repeatedMember } from '../../../tools/lib/json-members.mjs';
 import { digestOfDirectories, digestOfManifest, manifestOf, sha256, snapshotOf, writeJson } from './common.mjs';
 
+// Git for Windows accepts /dev/null but rejects Node's Windows device path.
+const GIT_NULL = '/dev/null';
 const GIT_IDENTITY = [
   '-c',
   'user.name=skill-suite',
@@ -18,7 +19,7 @@ const GIT_IDENTITY = [
   '-c',
   'commit.gpgsign=false',
   '-c',
-  `core.hooksPath=${os.devNull}`,
+  `core.hooksPath=${GIT_NULL}`,
 ];
 
 /** Git with the caller's checkout-specific variables and personal configuration out of the way. */
@@ -26,7 +27,7 @@ export function git(args, cwd, { input } = {}) {
   const env = {};
   for (const [key, value] of Object.entries(process.env)) if (!key.startsWith('GIT_')) env[key] = value;
   env.GIT_CONFIG_NOSYSTEM = '1';
-  env.GIT_CONFIG_GLOBAL = os.devNull;
+  env.GIT_CONFIG_GLOBAL = GIT_NULL;
   env.GIT_OPTIONAL_LOCKS = '0';
   const result = spawnSync('git', args, { cwd, env, input, encoding: 'buffer', maxBuffer: 256 * 1024 * 1024 });
   if (result.error) throw new Error(`cannot run git ${args[0]}: ${result.error.message}`);
@@ -221,7 +222,9 @@ function existsFolded(relative, entryReader) {
             if (fs.existsSync(hostPathThroughLink(target, queue))) return true;
             continue;
           }
-          if (walk([...current], [...target.split('/'), ...queue], hops + 1)) return true;
+          // Git stores slash-separated targets. Windows readlink can return backslashes.
+          const segments = process.platform === 'win32' ? target.split(/[\\/]/) : target.split('/');
+          if (walk([...current], [...segments, ...queue], hops + 1)) return true;
           continue;
         }
         if (queue.length > 0 && kind !== 'dir') continue;

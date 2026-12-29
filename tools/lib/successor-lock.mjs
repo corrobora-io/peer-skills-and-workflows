@@ -115,7 +115,7 @@ function acquireAfterRelease(lock, waitEndMs, { watch, setTimer, clearTimer, ela
 }
 
 /**
- * Run synchronous `action` under the chain lock of `root` for a Copilot hook,
+ * Run synchronous `action` under the chain lock of `root` for a session hook,
  * waiting for another holder to release it. Copilot runs every loaded source's
  * hooks for one event, so two of Peer's own hooks can contend. The wait follows
  * directory changes and ends in time to report within the hook's time limit,
@@ -123,10 +123,11 @@ function acquireAfterRelease(lock, waitEndMs, { watch, setTimer, clearTimer, ela
  *
  * The options replace the file watcher, the timer and the elapsed time in tests.
  */
-export async function withCopilotHookLock(
+export async function withHookLock(
   root,
   action,
   {
+    engine = 'copilot',
     watch = fs.watch,
     setTimer = setTimeout,
     clearTimer = clearTimeout,
@@ -140,7 +141,9 @@ export async function withCopilotHookLock(
       fd = acquireLockSync(lock);
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      const waitEndMs = COPILOT_HOOK_TIMEOUT_SEC * 1000 - COPILOT_HOOK_LOCK_RESERVE_MS;
+      // Give Codex and Claude a short grace period for a simultaneous manual observation.
+      const waitEndMs =
+        engine === 'copilot' ? COPILOT_HOOK_TIMEOUT_SEC * 1000 - COPILOT_HOOK_LOCK_RESERVE_MS : elapsedMs() + 300;
       fd = await acquireAfterRelease(lock, waitEndMs, { watch, setTimer, clearTimer, elapsedMs });
     }
   } catch (error) {
