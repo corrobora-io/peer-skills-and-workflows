@@ -34,7 +34,11 @@ function fixture(label) {
   const workspace = path.join(root, 'workspace');
   fs.mkdirSync(path.join(workspace, '.agents', 'skills'), { recursive: true });
   for (const skill of SKILLS)
-    fs.symlinkSync(path.join(sourceRoot, 'skills', skill), path.join(workspace, '.agents', 'skills', skill));
+    fs.symlinkSync(
+      path.join(sourceRoot, 'skills', skill),
+      path.join(workspace, '.agents', 'skills', skill),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
   const foreign = path.join(root, 'personal-home');
   fs.mkdirSync(path.join(foreign, '.agents', 'skills', 'clarify-artifact'), { recursive: true });
   fs.copyFileSync(
@@ -542,7 +546,7 @@ test('Copilot structured view paths keep significant leading and trailing whites
   const text = '# Edge\n\nKeep the spaces.\n';
   fs.writeFileSync(path.join(f.sourceRoot, 'docs', 'trailing.md '), text);
   // A workspace link whose name starts with a space makes a relative path with a leading space.
-  fs.symlinkSync(f.sourceRoot, path.join(f.workspace, ' src'));
+  fs.symlinkSync(f.sourceRoot, path.join(f.workspace, ' src'), process.platform === 'win32' ? 'junction' : 'dir');
   const tracked = [trailing, GUIDANCE];
   const signatures = sourceSignatures(f.sourceRoot, tracked);
   const classify = (viewPath, content) =>
@@ -570,7 +574,8 @@ test('Copilot candidate-path shell attribution rejects unquoted redirections whi
   const candidate = path.join(f.sourceRoot, GUIDANCE);
   const foreign = path.join(f.foreign, GUIDANCE);
   const outFile = path.join(f.workspace, 'out.txt');
-  const quotedRelative = 'docs/a<b>.md';
+  // Windows forbids angle brackets in filenames. Exercise another redirection operator there.
+  const quotedRelative = process.platform === 'win32' ? 'docs/a&b.md' : 'docs/a<b>.md';
   const quotedText = '# Angle Brackets\n\nLiteral quoted path.\n';
   fs.writeFileSync(path.join(f.sourceRoot, quotedRelative), quotedText);
   const quotedCandidate = path.join(f.sourceRoot, quotedRelative);
@@ -600,7 +605,7 @@ test('Copilot candidate-path shell attribution rejects unquoted redirections whi
   }
 
   const quoted = classify(`cat '${quotedCandidate}'`, quotedText, quotedRelative);
-  assert.equal(quoted.body, true, 'quoted path containing < and > stays literal and earns body credit');
+  assert.equal(quoted.body, true, 'quoted path containing shell operators stays literal and earns body credit');
 });
 
 test('Copilot candidate-path shell reads credit only bare cat and print-only sed whose every file operand is the candidate', () => {
@@ -670,7 +675,7 @@ test('Copilot candidate-path shell reads credit only bare cat and print-only sed
   assert.match(CLASSIFIER.candidateReadRule, /\bsed\b/, 'the rule names sed');
 });
 
-test('Copilot candidate-path shell attribution withholds credit from operands subject to shell expansion while quoted and escaped literals keep it', () => {
+test('Copilot candidate-path shell attribution withholds credit from operands subject to shell expansion while quoted and escaped literals keep it', (t) => {
   const f = fixture('shell-expansion');
   const candidate = path.join(f.sourceRoot, GUIDANCE);
   const skillFile = path.join(f.workspace, '.agents', 'skills', 'clarify-artifact', 'SKILL.md');
@@ -679,7 +684,17 @@ test('Copilot candidate-path shell attribution withholds credit from operands su
   // read literally. Only the expansion rule can withhold credit from these reads. Operands are
   // workspace-relative so that no space in the scratch path splits them.
   const names = ['sample[1].md', 'star*.md', 'q?.md', '{a,b}.md', '$DOC.md', '${DOC}.md', 'tail.md'];
-  for (const name of names) fs.symlinkSync(candidate, path.join(f.workspace, name));
+  // Windows forbids * and ? in a literal filename. Keep the unquoted rejection cases below.
+  for (const name of names) {
+    if (process.platform === 'win32' && /[?*]/.test(name)) continue;
+    try {
+      fs.symlinkSync(candidate, path.join(f.workspace, name));
+    } catch (error) {
+      if (process.platform === 'win32' && error.code === 'EPERM')
+        return t.skip('Windows refused creation of a file symlink');
+      throw error;
+    }
+  }
   fs.mkdirSync(path.join(f.workspace, '~'));
   fs.symlinkSync(candidate, path.join(f.workspace, '~', 'tilde.md'));
   fs.symlinkSync(skillFile, path.join(f.workspace, 'skill[1].md'));
@@ -726,8 +741,10 @@ test('Copilot candidate-path shell attribution withholds credit from operands su
     ['a single-quoted dollar', `cat '$DOC.md'`],
     ['an escaped dollar inside double quotes', `cat "\\$DOC.md"`],
     ['a backslash-escaped dollar', `cat \\$DOC.md`],
-  ])
+  ]) {
+    if (process.platform === 'win32' && /[?*]/.test(command)) continue;
     assert.equal(sourceRead(command).body, true, `${label}: literal source body`);
+  }
   assert.equal(skillBody(`cat "skill[1].md"`), true, 'a double-quoted bracket: skill body');
 
   assert.equal(CLASSIFIER.version, 18, 'the shell-expansion rule changes the classifier');
@@ -799,7 +816,8 @@ test('Copilot maps only recognized tools to shared roles; unknown Bash, command,
   );
 });
 
-test('Copilot candidate-path shell attribution rejects a backslash-newline unquoted or in double quotes, which the shell removes, while a single-quoted newline stays literal', () => {
+test('Copilot candidate-path shell attribution rejects a backslash-newline unquoted or in double quotes, which the shell removes, while a single-quoted newline stays literal', (t) => {
+  if (process.platform === 'win32') return t.skip('Windows forbids newlines in filenames');
   const f = fixture('line-continuation');
   // `x<newline>y` and `x\<newline>y` resolve to the candidate; `xy` is a distinct copy with identical content,
   // which is what the shell opens once it removes the backslash-newline.
