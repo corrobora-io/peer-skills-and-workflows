@@ -6,12 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import {
-  acquireLockSync,
-  COPILOT_HOOK_LOCK_RESERVE_MS,
-  withChainLock,
-  withCopilotHookLock,
-} from '../lib/successor-lock.mjs';
+import { acquireLockSync, COPILOT_HOOK_LOCK_RESERVE_MS, withChainLock, withHookLock } from '../lib/successor-lock.mjs';
 
 const scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'aw-successor-lock-')));
 after(() => fs.rmSync(scratch, { recursive: true, force: true }));
@@ -61,7 +56,28 @@ test('acquireLockSync acquires immediately and fails fast on EEXIST without watc
   }
 });
 
-test('withCopilotHookLock closes the setup race via immediate recheck and closes the watcher', async () => {
+test('Codex and Claude allow 300 ms for a competing update and preserve a held lock', async () => {
+  for (const engine of ['codex', 'claude']) {
+    const dir = fs.mkdtempSync(path.join(scratch, 'brief-'));
+    const lock = path.join(dir, '.lock');
+    fs.writeFileSync(lock, 'holder');
+    const timers = fakeTimers();
+    const watcher = fakeWatcher();
+    const pending = withHookLock(dir, () => assert.fail('still held'), {
+      engine,
+      watch: () => watcher,
+      elapsedMs: () => 500,
+      ...timers,
+    });
+    assert.equal(timers.pending[0].ms, 300);
+    timers.pending[0].fn();
+    await assert.rejects(pending, /EEXIST/);
+    assert.equal(watcher.closed, true);
+    assert.equal(fs.readFileSync(lock, 'utf8'), 'holder');
+  }
+});
+
+test('withHookLock closes the setup race via immediate recheck and closes the watcher', async () => {
   const dir = path.join(scratch, 'setup-race');
   fs.mkdirSync(dir, { recursive: true });
   const lock = path.join(dir, '.lock');
@@ -70,7 +86,7 @@ test('withCopilotHookLock closes the setup race via immediate recheck and closes
   let watchedDir = null;
   const watcher = fakeWatcher();
   const timers = fakeTimers();
-  const result = await withCopilotHookLock(dir, () => 'acquired-on-recheck', {
+  const result = await withHookLock(dir, () => 'acquired-on-recheck', {
     watch(targetDir) {
       watchedDir = targetDir;
       // Release happens during watch setup, before any event fires.
@@ -87,7 +103,7 @@ test('withCopilotHookLock closes the setup race via immediate recheck and closes
   assert.equal(fs.existsSync(lock), false);
 });
 
-test('withCopilotHookLock rechecks on any directory event, keeps watching when a competing waiter wins, ignores repeated events and cleans up', async () => {
+test('withHookLock rechecks on any directory event, keeps watching when a competing waiter wins, ignores repeated events and cleans up', async () => {
   const dir = path.join(scratch, 'events-and-competing');
   fs.mkdirSync(dir, { recursive: true });
   const lock = path.join(dir, '.lock');
@@ -96,7 +112,7 @@ test('withCopilotHookLock rechecks on any directory event, keeps watching when a
   const watcher = fakeWatcher();
   const timers = fakeTimers();
   let listener;
-  const promise = withCopilotHookLock(dir, () => 'acquired-after-competitor', {
+  const promise = withHookLock(dir, () => 'acquired-after-competitor', {
     watch(_targetDir, onEvent) {
       listener = onEvent;
       return watcher;
@@ -122,7 +138,7 @@ test('withCopilotHookLock rechecks on any directory event, keeps watching when a
   assert.equal(fs.existsSync(lock), false);
 });
 
-test('withCopilotHookLock makes one final exclusive attempt on missed notification or wait exhaustion, preserving held lock and EEXIST cause', async () => {
+test('withHookLock makes one final exclusive attempt on missed notification or wait exhaustion, preserving held lock and EEXIST cause', async () => {
   const dir = path.join(scratch, 'exhaustion');
   fs.mkdirSync(dir, { recursive: true });
   const lock = path.join(dir, '.lock');
@@ -132,7 +148,7 @@ test('withCopilotHookLock makes one final exclusive attempt on missed notificati
     fs.writeFileSync(lock, 'silent-holder');
     const watcher = fakeWatcher();
     const timers = fakeTimers();
-    const promise = withCopilotHookLock(dir, () => 'acquired-on-final', {
+    const promise = withHookLock(dir, () => 'acquired-on-final', {
       watch: () => watcher,
       setTimer: timers.setTimer,
       clearTimer: timers.clearTimer,
@@ -152,7 +168,7 @@ test('withCopilotHookLock makes one final exclusive attempt on missed notificati
     fs.writeFileSync(lock, 'still-held');
     const watcher = fakeWatcher();
     const timers = fakeTimers();
-    const promise = withCopilotHookLock(dir, () => 'unreachable', {
+    const promise = withHookLock(dir, () => 'unreachable', {
       watch: () => watcher,
       setTimer: timers.setTimer,
       clearTimer: timers.clearTimer,
@@ -170,7 +186,7 @@ test('withCopilotHookLock makes one final exclusive attempt on missed notificati
   }
 });
 
-test('withCopilotHookLock handles late resume, unavailable watches, watcher errors and non-EEXIST errors cleanly', async () => {
+test('withHookLock handles late resume, unavailable watches, watcher errors and non-EEXIST errors cleanly', async () => {
   const dir = path.join(scratch, 'edge-exits');
   fs.mkdirSync(dir, { recursive: true });
   const lock = path.join(dir, '.lock');
@@ -182,7 +198,7 @@ test('withCopilotHookLock handles late resume, unavailable watches, watcher erro
     const timers = fakeTimers();
     await assert.rejects(
       () =>
-        withCopilotHookLock(dir, () => 'unreachable', {
+        withHookLock(dir, () => 'unreachable', {
           watch() {
             watchCalled = true;
             return fakeWatcher();
@@ -202,7 +218,7 @@ test('withCopilotHookLock handles late resume, unavailable watches, watcher erro
   // (b) Unavailable watch (fs.watch throws): makes one final exclusive attempt.
   {
     fs.writeFileSync(lock, 'watch-throw');
-    const result = await withCopilotHookLock(dir, () => 'acquired-after-watch-throw', {
+    const result = await withHookLock(dir, () => 'acquired-after-watch-throw', {
       watch() {
         fs.unlinkSync(lock);
         throw Object.assign(new Error('EMFILE'), { code: 'EMFILE' });
@@ -217,7 +233,7 @@ test('withCopilotHookLock handles late resume, unavailable watches, watcher erro
     fs.writeFileSync(lock, 'watch-error-held');
     const watcher = fakeWatcher();
     const timers = fakeTimers();
-    const promise = withCopilotHookLock(dir, () => 'unreachable', {
+    const promise = withHookLock(dir, () => 'unreachable', {
       watch: () => watcher,
       setTimer: timers.setTimer,
       clearTimer: timers.clearTimer,
@@ -236,7 +252,7 @@ test('withCopilotHookLock handles late resume, unavailable watches, watcher erro
     let watchCalled = false;
     await assert.rejects(
       () =>
-        withCopilotHookLock(path.join(scratch, 'missing-dir'), () => 'unreachable', {
+        withHookLock(path.join(scratch, 'missing-dir'), () => 'unreachable', {
           watch() {
             watchCalled = true;
             return fakeWatcher();
@@ -248,7 +264,7 @@ test('withCopilotHookLock handles late resume, unavailable watches, watcher erro
   }
 });
 
-test('withCopilotHookLock stops waiting at once when a recheck fails for a reason other than a held lock', async () => {
+test('withHookLock stops waiting at once when a recheck fails for a reason other than a held lock', async () => {
   const dir = path.join(scratch, 'error-while-waiting');
   fs.mkdirSync(dir, { recursive: true });
   const lock = path.join(dir, '.lock');
@@ -257,7 +273,7 @@ test('withCopilotHookLock stops waiting at once when a recheck fails for a reaso
   const watcher = fakeWatcher();
   const timers = fakeTimers();
   let listener;
-  const outcome = withCopilotHookLock(dir, () => assert.fail('the action ran without the lock'), {
+  const outcome = withHookLock(dir, () => assert.fail('the action ran without the lock'), {
     watch(_targetDir, onEvent) {
       listener = onEvent;
       return watcher;
@@ -285,7 +301,7 @@ test('withCopilotHookLock stops waiting at once when a recheck fails for a reaso
   );
 });
 
-test('withCopilotHookLock recomputes remaining wait after watcher setup against the fixed process deadline', async () => {
+test('withHookLock recomputes remaining wait after watcher setup against the fixed process deadline', async () => {
   const dir = path.join(scratch, 'watch-setup-deadline');
   fs.mkdirSync(dir, { recursive: true });
   const lock = path.join(dir, '.lock');
@@ -296,7 +312,7 @@ test('withCopilotHookLock recomputes remaining wait after watcher setup against 
     let now = 5_000;
     const watcher = fakeWatcher();
     const timers = fakeTimers();
-    const promise = withCopilotHookLock(dir, () => 'acquired-partial', {
+    const promise = withHookLock(dir, () => 'acquired-partial', {
       watch() {
         now = 8_000;
         return watcher;
@@ -326,7 +342,7 @@ test('withCopilotHookLock recomputes remaining wait after watcher setup against 
       let now = 15_000;
       const watcher = fakeWatcher();
       const timers = fakeTimers();
-      const result = await withCopilotHookLock(dir, () => `acquired-${label}`, {
+      const result = await withHookLock(dir, () => `acquired-${label}`, {
         watch() {
           now = afterWatchMs;
           fs.unlinkSync(lock);
@@ -350,7 +366,7 @@ test('withCopilotHookLock recomputes remaining wait after watcher setup against 
       const timers = fakeTimers();
       await assert.rejects(
         () =>
-          withCopilotHookLock(dir, () => 'unreachable', {
+          withHookLock(dir, () => 'unreachable', {
             watch() {
               now = afterWatchMs;
               return watcher;
@@ -375,10 +391,7 @@ async function lockErrors(root) {
   const errors = {};
   for (const [name, run] of [
     ['withChainLock', () => withChainLock(root, () => assert.fail('the action ran without the lock'))],
-    [
-      'withCopilotHookLock',
-      () => withCopilotHookLock(root, () => assert.fail('the action ran without the lock'), { watch }),
-    ],
+    ['withHookLock', () => withHookLock(root, () => assert.fail('the action ran without the lock'), { watch })],
   ])
     await assert.rejects(
       async () => run(),
@@ -441,7 +454,7 @@ test('both lock functions keep the held-lock message, its cause and the lock', a
   const lock = path.join(root, '.lock');
   fs.writeFileSync(lock, 'holder');
   const waitOver = { elapsedMs: () => 20_000 };
-  for (const run of [() => withChainLock(root, () => {}), () => withCopilotHookLock(root, () => {}, waitOver)])
+  for (const run of [() => withChainLock(root, () => {}), () => withHookLock(root, () => {}, waitOver)])
     await assert.rejects(
       async () => run(),
       (error) => {

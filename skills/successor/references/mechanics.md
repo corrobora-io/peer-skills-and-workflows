@@ -484,11 +484,15 @@ create the lock or read that state, it reads the state once more without the
 lock and reports the first error, unless the chain was disabled, completed,
 transferred or retired meanwhile. Only exclusive creation grants ownership; `.lock` is
 never deleted on contention, elapsed time never proves abandonment, and
-unrelated errors, explicit commands and other engines fail immediately.
+unrelated errors and explicit commands fail immediately. Other session hooks
+allow up to 300 ms for a concurrent update to release the lock.
 
 The generated command quotes executable and helper paths for POSIX shells or
-Windows command shells. It refuses unsafe Windows metacharacters instead of
-emitting an ambiguous command. Check the runtime's actual shell when installing
+Windows command shells. Codex on Windows uses the PowerShell call operator
+and literal paths. After relinking an older installation, review the new
+commands in `/hooks` and approve them before relying on reminders.
+The installer preserves unrelated hooks and user trust settings. It refuses
+unsafe Windows metacharacters instead of emitting an ambiguous command. Check the runtime's actual shell when installing
 on Windows; an adapter test on another OS does not establish that integration.
 `hook-config --engine copilot` refuses Windows, and the linked installer manages
 no Copilot hooks there (reminders are unavailable on Windows, and `link` and

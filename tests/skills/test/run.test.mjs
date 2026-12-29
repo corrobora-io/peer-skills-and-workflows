@@ -3867,10 +3867,12 @@ test('directory preview and pinned Git-tree preview agree with launch on absolut
   fs.symlinkSync(path.join(extJump, 'jump'), path.join(dirSrc, '.github', 'bridge'));
   fs.symlinkSync('bridge/../real-skills', path.join(dirSrc, '.github', 'skills'));
 
+  // Windows resolves parent segments lexically before traversing a directory link.
+  const throughJump = fs.existsSync(path.join(extJump, 'jump') + '/../real-skills');
   const dirPreview = createSourceLister({ kind: 'directory', dir: dirSrc, preview: true });
   assert.equal(
     dirPreview.exists('.github/skills'),
-    false,
+    throughJump,
     'directory preview does not simplify .. before resolving an absolute directory link',
   );
   const dirRun = path.join(scratch, 'runs', 'copilot-dir-abs-jump-dotdot');
@@ -3922,7 +3924,7 @@ test('directory preview and pinned Git-tree preview agree with launch on absolut
   const treeJumpId = commitTree(treeJumpRepo);
   assert.equal(
     createSourceLister({ kind: 'tree', repo: treeJumpRepo, tree: treeJumpId }).exists('.github/skills'),
-    false,
+    throughJump,
     'Git-tree preview preserves .. after an absolute directory link',
   );
 });
