@@ -234,7 +234,16 @@ function heldChains(label, engines) {
   const workspace = path.join(workDir, 'workspace');
   fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(workspace, { recursive: true });
-  const host = { home, env: { ...process.env, HOME: home, COPILOT_HOME: copilotHome }, platform: 'darwin' };
+  // The spawned hooks resolve the session pointer using the runner's platform.
+  const env = {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    COPILOT_HOME: copilotHome,
+    XDG_STATE_HOME: path.join(home, '.local', 'state'),
+    LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+  };
+  const host = { home, env, platform: process.platform };
   const chains = engines.map((engine) => {
     const session = crypto.randomUUID();
     let log;
