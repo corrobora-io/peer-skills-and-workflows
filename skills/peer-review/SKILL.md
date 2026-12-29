@@ -80,8 +80,9 @@ Resolve the companion's engine, model and effort per field in this order
    them over.
 3. **Engine fallback when engine is still unspecified:** a Codex host defaults
    to Claude and a Claude host defaults to Codex. Any other host engine without
-   a `peer-companions` entry (such as Antigravity) has no implicit opposite
-   engine: ask the operator for the companion choice rather than guessing.
+   a `peer-companions` entry (such as Antigravity or Copilot) has no implicit
+   opposite engine: ask the operator for the companion choice rather than
+   guessing.
 4. **Model and effort after any valid engine is established** (whether from an
    explicit operator engine choice, a `peer-companions` entry or the
    Claude/Codex fallback): fill an unsupplied model from the selected engine's

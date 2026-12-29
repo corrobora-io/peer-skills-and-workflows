@@ -12,13 +12,16 @@ import {
   hookConfig,
   initialize,
   lookup,
+  lookupCaller,
   readChain,
+  recordedParticipant,
   register,
   report,
   sessionPointer,
   titles,
   update,
 } from '../lib/successor.mjs';
+import { locateLog } from '../lib/succession.mjs';
 import { decodeHookEvent } from '../lib/successor-hook-events.mjs';
 import { isWithin, machineBase } from '../lib/paths.mjs';
 import { writeAntigravityRegistry, writeAntigravitySteeringMetadata } from '../test-support/antigravity-fixture.mjs';
@@ -42,8 +45,7 @@ function fixture() {
     host: { platform: process.platform, home, env: { LOCALAPPDATA: path.join(home, 'AppData', 'Local') } },
   };
 }
-function session(f, engine = 'codex', n = 2) {
-  const id = crypto.randomUUID();
+function session(f, engine = 'codex', n = 2, id = crypto.randomUUID()) {
   const log = path.join(f.dir, engine === 'codex' ? `rollout-test-${id}.jsonl` : `${id}.jsonl`);
   const entries =
     engine === 'codex'
@@ -280,7 +282,7 @@ test('policy changes check current history and reject invalid limits without ove
   assert.equal(fs.readFileSync(path.join(s.root, 'state.json'), 'utf8'), before);
 });
 
-test('transfer requires yield, fresh identity, confirmation and RETIRED title; one owner resumes with new counts', () => {
+test('transfer requires yield, fresh identity, confirmation and RETIRED title; one owner resumes with new counts', async () => {
   const f = fixture();
   const old = session(f, 'codex', 4);
   const next = session(f, 'claude', 1);
@@ -310,8 +312,13 @@ test('transfer requires yield, fresh identity, confirmation and RETIRED title; o
   assert.equal(lookup(next.engine, next.session, f.host).owner.session, next.session);
   assert.ok(fs.existsSync(path.join(s.root, 'handoffs', nonce, 'retirement.json')));
   assert.match(
-    hook(old.engine, { hook_event_name: 'SessionStart', session_id: old.session }, { host: f.host, skill: '/skill' })
-      .hookSpecificOutput.additionalContext,
+    (
+      await hook(
+        old.engine,
+        { hook_event_name: 'SessionStart', session_id: old.session },
+        { host: f.host, skill: '/skill' },
+      )
+    ).hookSpecificOutput.additionalContext,
     /retired/,
   );
 });
@@ -334,7 +341,7 @@ test('historical DEAD receipts remain readable and retryable, but new retirement
   assert.match(titles(replay).retired, /^RETIRED — /);
 });
 
-test('both engine hooks restore context, deduplicate observations, guard Stop loops and deactivate on completion', () => {
+test('both engine hooks restore context, deduplicate observations, guard Stop loops and deactivate on completion', async () => {
   for (const engine of ['claude', 'codex']) {
     const f = fixture();
     const c = session(f, engine);
@@ -342,17 +349,17 @@ test('both engine hooks restore context, deduplicate observations, guard Stop lo
     const options = { host: f.host, skill: '/skills/successor/SKILL.md' };
     const input = { hook_event_name: 'SessionStart', source: 'compact', session_id: c.session, transcript_path: c.log };
     for (let i = 0; i < 2; i++)
-      assert.match(hook(engine, input, options).hookSpecificOutput.additionalContext, /2\/2 turns/);
-    assert.equal(hook(engine, { ...input, hook_event_name: 'Stop' }, options).decision, 'block');
-    assert.deepEqual(hook(engine, { ...input, hook_event_name: 'Stop', stop_hook_active: true }, options), {});
+      assert.match((await hook(engine, input, options)).hookSpecificOutput.additionalContext, /2\/2 turns/);
+    assert.equal((await hook(engine, { ...input, hook_event_name: 'Stop' }, options)).decision, 'block');
+    assert.deepEqual(await hook(engine, { ...input, hook_event_name: 'Stop', stop_hook_active: true }, options), {});
     update(s.root, c, 'complete', {}, f.host);
-    assert.deepEqual(hook(engine, input, options), {});
+    assert.deepEqual(await hook(engine, input, options), {});
     assert.ok(fs.existsSync(path.join(s.root, 'counts.json')));
-    assert.deepEqual(hook(engine, { ...input, session_id: crypto.randomUUID() }, options), {});
+    assert.deepEqual(await hook(engine, { ...input, session_id: crypto.randomUUID() }, options), {});
   }
 });
 
-test('recorded compaction events are observed; corrupt or truncated observations remain unverified', () => {
+test('recorded compaction events are observed; corrupt or truncated observations remain unverified', async () => {
   const f = fixture();
   const c = session(f);
   const s = init(f, c, { compactions: 1 });
@@ -362,14 +369,14 @@ test('recorded compaction events are observed; corrupt or truncated observations
   );
   const event = { hook_event_name: 'SessionStart', session_id: c.session };
   const options = { host: f.host, skill: '/skill' };
-  assert.match(hook(c.engine, event, options).hookSpecificOutput.additionalContext, /1\/1 compactions/);
+  assert.match((await hook(c.engine, event, options)).hookSpecificOutput.additionalContext, /1\/1 compactions/);
   const before = fs.readFileSync(s.counts, 'utf8');
   fs.appendFileSync(c.log, '{');
-  assert.match(hook(c.engine, event, options).hookSpecificOutput.additionalContext, /unverified/);
+  assert.match((await hook(c.engine, event, options)).hookSpecificOutput.additionalContext, /unverified/);
   assert.equal(fs.readFileSync(s.counts, 'utf8'), before);
 });
 
-test('pre-persistence hook delivery requests a checkpoint without inventing or replaying event counts', () => {
+test('pre-persistence hook delivery requests a checkpoint without inventing or replaying event counts', async () => {
   for (const engine of ['claude', 'codex'])
     for (const hookName of ['UserPromptSubmit', 'SessionStart']) {
       const f = fixture();
@@ -378,7 +385,7 @@ test('pre-persistence hook delivery requests a checkpoint without inventing or r
       const options = { host: f.host, skill: '/skills/successor/SKILL.md' };
       const event = { hook_event_name: hookName, source: 'compact', session_id: c.session, transcript_path: c.log };
       for (let i = 0; i < 2; i++) {
-        const reminder = hook(engine, event, options).hookSpecificOutput.additionalContext;
+        const reminder = (await hook(engine, event, options)).hookSpecificOutput.additionalContext;
         assert.match(reminder, /observed in the session log: 0\/1 compactions, 2\/3 turns/);
         assert.match(reminder, /observe check in this session before task work/);
         assert.doesNotMatch(reminder, /Continue the task/);
@@ -408,12 +415,12 @@ test('pre-persistence hook delivery requests a checkpoint without inventing or r
       const observed = update(s.root, c, 'observe', {}, f.host);
       assert.equal(report(observed).countsReport.due, true);
       for (let i = 0; i < 2; i++)
-        assert.match(hook(engine, event, options).hookSpecificOutput.additionalContext, /Succession is due/);
+        assert.match((await hook(engine, event, options)).hookSpecificOutput.additionalContext, /Succession is due/);
       const counts = report(readChain(s.root)).countsReport;
       assert.equal(counts.turns.count, hookName === 'SessionStart' ? 2 : 3);
       assert.equal(counts.compactions.count, hookName === 'SessionStart' ? 1 : 0);
-      assert.equal(hook(engine, { ...event, hook_event_name: 'Stop' }, options).decision, 'block');
-      assert.deepEqual(hook(engine, { ...event, hook_event_name: 'Stop', stop_hook_active: true }, options), {});
+      assert.equal((await hook(engine, { ...event, hook_event_name: 'Stop' }, options)).decision, 'block');
+      assert.deepEqual(await hook(engine, { ...event, hook_event_name: 'Stop', stop_hook_active: true }, options), {});
     }
 });
 
@@ -479,6 +486,38 @@ test('foreign and native subagent logs cannot establish the current context', ()
   assert.throws(() => currentSession({ ...c, host: f.host }), /cannot establish/);
 });
 
+test('a session id given in another case attaches under the spelling the log records', () => {
+  const f = fixture();
+  const id = 'abcdef01-2345-4678-89ab-cdef01234567';
+  const projects = path.join(f.host.home, '.claude', 'projects', 'workspace');
+  fs.mkdirSync(projects, { recursive: true });
+  const log = path.join(projects, `${id}.jsonl`);
+  const prompt = { type: 'user', sessionId: id, uuid: 'u-0', parentUuid: null, message: { content: 'prompt' } };
+  fs.writeFileSync(log, `${JSON.stringify(prompt)}\n`);
+  const given = id.toUpperCase();
+  const by = (session) => ({ engine: 'claude', home: f.host.home, env: f.host.env, session });
+
+  assert.equal(locateLog(by(given)).session, id);
+  const caller = currentSession({ engine: 'claude', session: given, host: f.host });
+  assert.deepEqual(caller, { engine: 'claude', session: id, log });
+  assert.deepEqual(currentSession({ engine: 'claude', session: given, log, host: f.host }), caller);
+  const chain = init(f, caller, { storage: 'external' });
+  assert.equal(chain.owner.session, id);
+  assert.deepEqual(fs.readdirSync(path.join(machineBase(f.host), 'successions')).sort(), [chain.id, 'sessions'].sort());
+
+  const other = given.replace(/7$/, '8');
+  assert.throws(() => locateLog(by(other)), /no log is established/);
+  assert.throws(() => currentSession({ engine: 'claude', session: other, log, host: f.host }), /cannot establish/);
+});
+
+test('a missing session identity is reported before a missing log for engines without a home check', () => {
+  const f = fixture();
+  const log = path.join(f.dir, 'missing.jsonl');
+  for (const engine of ['claude', 'codex', 'antigravity']) {
+    assert.throws(() => currentSession({ engine, log, host: f.host }), /current session identity is unavailable/);
+  }
+});
+
 test('hook configuration quotes paths, produces parseable protocol output and rejects unsafe Windows paths', () => {
   const config = hookConfig('codex', "/path/it's $(unsafe)/helper.mjs", '/node path/node', 'darwin');
   assert.equal(Object.keys(config.hooks).length, 3);
@@ -495,7 +534,7 @@ test('hook configuration quotes paths, produces parseable protocol output and re
   assert.deepEqual(JSON.parse(h.stdout), {});
 });
 
-test('antigravity hooks restore context, deduplicate PreInvocation per turn, and guard Stop continuation across executionNum and continuationActive', () => {
+test('antigravity hooks restore context, deduplicate PreInvocation per turn, and guard Stop continuation across executionNum and continuationActive', async () => {
   const f = fixture();
   const sessionId = '42b81769-b87f-4497-8307-a2314ca9a6d4';
   const appData = path.join(f.host.home, '.gemini', 'antigravity-cli');
@@ -532,7 +571,7 @@ test('antigravity hooks restore context, deduplicate PreInvocation per turn, and
   const caller = { engine: 'antigravity', session: sessionId, log: primaryLog };
   const chain = initialize({ caller, workspace: f.workspace, task: 'Antigravity hook check', turns: 2, host: f.host });
 
-  const start = hook(
+  const start = await hook(
     'antigravity',
     {
       hookEventName: 'SessionStart',
@@ -545,7 +584,7 @@ test('antigravity hooks restore context, deduplicate PreInvocation per turn, and
   assert.equal(start.injectSteps?.length, 1);
   assert.match(start.injectSteps[0].systemMessage?.systemMessage ?? '', /2\/2 turns.*Succession is due/);
 
-  const pre0 = hook(
+  const pre0 = await hook(
     'antigravity',
     {
       hookEventName: 'PreInvocation',
@@ -561,7 +600,7 @@ test('antigravity hooks restore context, deduplicate PreInvocation per turn, and
   assert.match(pre0.injectSteps[0].systemMessage?.systemMessage ?? '', /2\/2 turns.*Succession is due/);
 
   assert.deepEqual(
-    hook(
+    await hook(
       'antigravity',
       {
         hookEventName: 'PreInvocation',
@@ -576,7 +615,7 @@ test('antigravity hooks restore context, deduplicate PreInvocation per turn, and
     {},
   );
   assert.deepEqual(
-    hook(
+    await hook(
       'antigravity',
       {
         hookEventName: 'PreInvocation',
@@ -596,7 +635,7 @@ test('antigravity hooks restore context, deduplicate PreInvocation per turn, and
     { continuationActive: true, executionNum: 0, fullyIdle: true },
   ]) {
     assert.deepEqual(
-      hook(
+      await hook(
         'antigravity',
         {
           hookEventName: 'Stop',
@@ -611,7 +650,7 @@ test('antigravity hooks restore context, deduplicate PreInvocation per turn, and
     );
   }
 
-  const stop0 = hook(
+  const stop0 = await hook(
     'antigravity',
     {
       hookEventName: 'Stop',
@@ -628,7 +667,7 @@ test('antigravity hooks restore context, deduplicate PreInvocation per turn, and
   assert.match(stop0.reason, /Succession is due/);
 
   assert.deepEqual(
-    hook(
+    await hook(
       'antigravity',
       {
         hookEventName: 'Stop',
@@ -645,7 +684,7 @@ test('antigravity hooks restore context, deduplicate PreInvocation per turn, and
   );
 
   assert.deepEqual(
-    hook(
+    await hook(
       'antigravity',
       {
         hookEventName: 'SessionStart',
@@ -670,7 +709,7 @@ test('antigravity hooks restore context, deduplicate PreInvocation per turn, and
   for (const file of [primaryLog, fullLog]) fs.appendFileSync(file, unverifiedInput);
   const rootEvent = { conversationId: sessionId, rootConversationId: sessionId, transcriptPath: fullLog };
   const options = { host: f.host, skill: '/skill/SKILL.md' };
-  const pre = hook(
+  const pre = await hook(
     'antigravity',
     { ...rootEvent, hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 4 },
     options,
@@ -683,14 +722,14 @@ test('antigravity hooks restore context, deduplicate PreInvocation per turn, and
     executionNum: 0,
     fullyIdle: true,
   };
-  const continued = hook('antigravity', laterStop, options);
+  const continued = await hook('antigravity', laterStop, options);
   assert.equal(continued.decision, 'continue');
   assert.match(continued.reason, /observation is unverified/);
-  assert.deepEqual(hook('antigravity', laterStop, options), {});
+  assert.deepEqual(await hook('antigravity', laterStop, options), {});
   assert.equal(report(readChain(chain.root)).countsReport.turns.count, 2);
 });
 
-test('antigravity PreInvocation delivers explicit observation reminders before prompt flush and after a newly due checkpoint while suppressing overlap', () => {
+test('antigravity PreInvocation delivers explicit observation reminders before prompt flush and after a newly due checkpoint while suppressing overlap', async () => {
   const f = fixture();
   const sessionId = '9d0a1a2b-3c4d-4e5f-8a6b-7c8d9e0f1a2b';
   const appData = path.join(f.host.home, '.gemini', 'antigravity-cli');
@@ -727,7 +766,7 @@ test('antigravity PreInvocation delivers explicit observation reminders before p
   const rootEvent = { conversationId: sessionId, rootConversationId: sessionId, transcriptPath: fullLog };
   const options = { host: f.host, skill: '/skill/SKILL.md' };
 
-  const pre1 = hook(
+  const pre1 = await hook(
     'antigravity',
     { ...rootEvent, hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 1 },
     options,
@@ -736,7 +775,7 @@ test('antigravity PreInvocation delivers explicit observation reminders before p
 
   // A corroborated fresh first invocation arrives before the new prompt flushes
   // to transcript.jsonl (lastStep is still 2, initialNumSteps is 3).
-  const preFlush = hook(
+  const preFlush = await hook(
     'antigravity',
     { ...rootEvent, hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 3 },
     options,
@@ -744,7 +783,7 @@ test('antigravity PreInvocation delivers explicit observation reminders before p
   assert.match(preFlush.injectSteps?.[0]?.systemMessage?.systemMessage ?? '', /Run the helper observe check/);
   assert.equal(report(readChain(chain.root)).countsReport.turns.count, 1);
   assert.deepEqual(
-    hook(
+    await hook(
       'antigravity',
       { ...rootEvent, hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 3 },
       options,
@@ -752,7 +791,7 @@ test('antigravity PreInvocation delivers explicit observation reminders before p
     {},
   );
   assert.deepEqual(
-    hook(
+    await hook(
       'antigravity',
       { ...rootEvent, hookEventName: 'PreInvocation', invocationNum: 1, initialNumSteps: 4 },
       options,
@@ -777,7 +816,7 @@ test('antigravity PreInvocation delivers explicit observation reminders before p
   })}\n`;
   for (const file of [primaryLog, fullLog]) fs.appendFileSync(file, checkpoint + modelRecord);
 
-  const preDueCompaction = hook(
+  const preDueCompaction = await hook(
     'antigravity',
     { ...rootEvent, hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 4 },
     options,
@@ -787,7 +826,7 @@ test('antigravity PreInvocation delivers explicit observation reminders before p
     /1\/1 compactions, 1\/5 turns.*Succession is due/,
   );
   assert.deepEqual(
-    hook(
+    await hook(
       'antigravity',
       { ...rootEvent, hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 4 },
       options,
@@ -798,7 +837,7 @@ test('antigravity PreInvocation delivers explicit observation reminders before p
   assert.equal(report(readChain(chain.root)).countsReport.turns.count, 1);
 });
 
-test('antigravity hook suppresses Stop continuation and writes no stale state when the chain settles before lock acquisition', (t) => {
+test('antigravity hook suppresses Stop continuation and writes no stale state when the chain settles before lock acquisition', async (t) => {
   const f = fixture();
   const sessionId = 'e10a1a2b-3c4d-4e5f-8a6b-7c8d9e0f1a2e';
   const appData = path.join(f.host.home, '.gemini', 'antigravity-cli');
@@ -834,7 +873,7 @@ test('antigravity hook suppresses Stop continuation and writes no stale state wh
     return origOpen(target, ...options);
   });
 
-  const stop = hook(
+  const stop = await hook(
     'antigravity',
     {
       hookEventName: 'Stop',
@@ -853,7 +892,7 @@ test('antigravity hook suppresses Stop continuation and writes no stale state wh
   assert.equal(fs.readFileSync(stateFile, 'utf8'), settledBytes);
 });
 
-test('antigravity legacy v1 delivery history stays readable and conservative until a later boundary is corroborated', () => {
+test('antigravity legacy v1 delivery history stays readable and conservative until a later boundary is corroborated', async () => {
   const f = fixture();
   const sessionId = 'f20a1a2b-3c4d-4e5f-8a6b-7c8d9e0f1a2f';
   const appData = path.join(f.host.home, '.gemini', 'antigravity-cli');
@@ -912,7 +951,7 @@ test('antigravity legacy v1 delivery history stays readable and conservative unt
     executionNum: 0,
     fullyIdle: true,
   };
-  assert.deepEqual(hook('antigravity', stopEvent, options), {});
+  assert.deepEqual(await hook('antigravity', stopEvent, options), {});
 
   // Unverified input without a corroborated fresh first invocation stays suppressed.
   const unverifiedInput = `${JSON.stringify({
@@ -923,18 +962,18 @@ test('antigravity legacy v1 delivery history stays readable and conservative unt
     created_at: '2026-12-07T03:20:40Z',
   })}\n`;
   for (const file of [primaryLog, fullLog]) fs.appendFileSync(file, unverifiedInput);
-  assert.deepEqual(hook('antigravity', stopEvent, options), {});
+  assert.deepEqual(await hook('antigravity', stopEvent, options), {});
 
   // A corroborated fresh first invocation migrates the legacy boundary and allows one Stop.
-  const pre = hook(
+  const pre = await hook(
     'antigravity',
     { ...rootEvent, hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 4 },
     options,
   );
   assert.match(pre.injectSteps?.[0]?.systemMessage?.systemMessage ?? '', /observation is unverified/);
-  const continued = hook('antigravity', stopEvent, options);
+  const continued = await hook('antigravity', stopEvent, options);
   assert.equal(continued.decision, 'continue');
-  assert.deepEqual(hook('antigravity', stopEvent, options), {});
+  assert.deepEqual(await hook('antigravity', stopEvent, options), {});
   assert.equal(report(readChain(chain.root)).countsReport.turns.count, 2);
 });
 
@@ -967,7 +1006,7 @@ function antigravityRoot(f, { version = '1.5.25', inputs = [0, 2] } = {}) {
   return { sessionId, appData, primaryLog, fullLog, event, at, ...metadata };
 }
 
-test('antigravity registers a fresh root and delivers its first PreInvocation reminder when the producer version is unverified', () => {
+test('antigravity registers a fresh root and delivers its first PreInvocation reminder when the producer version is unverified', async () => {
   const f = fixture();
   const root = antigravityRoot(f, { version: '9.9.9' });
   const options = { host: f.host, skill: '/skill/SKILL.md' };
@@ -980,7 +1019,7 @@ test('antigravity registers a fresh root and delivers its first PreInvocation re
   assert.match(counts.turns.unverified, /producer version '9\.9\.9' is not in verified versions/);
   assert.equal(counts.due, false);
 
-  const pre = hook(
+  const pre = await hook(
     'antigravity',
     { ...root.event, hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 4 },
     options,
@@ -989,9 +1028,14 @@ test('antigravity registers a fresh root and delivers its first PreInvocation re
   assert.match(message, new RegExp(`Succession ${chain.id}`));
   assert.match(message, /turn observation is unverified/);
   assert.doesNotMatch(message, /Succession is due/);
+  assert.doesNotMatch(
+    message,
+    /are not being counted|will not trigger|may not trigger/,
+    'only Copilot reminders carry this text',
+  );
 });
 
-test('antigravity unverified Stop continues once before PreInvocation and once after a corroborated resumed PreInvocation without establishing due status', () => {
+test('antigravity unverified Stop continues once before PreInvocation and once after a corroborated resumed PreInvocation without establishing due status', async () => {
   const f = fixture();
   const root = antigravityRoot(f, { version: '9.9.9' });
   const options = { host: f.host, skill: '/skill/SKILL.md' };
@@ -1005,22 +1049,22 @@ test('antigravity unverified Stop continues once before PreInvocation and once a
     fullyIdle: true,
   };
 
-  const firstStop = hook('antigravity', stopEvent, options);
+  const firstStop = await hook('antigravity', stopEvent, options);
   assert.equal(firstStop.decision, 'continue');
   assert.match(firstStop.reason, /turn observation is unverified/);
   assert.match(firstStop.reason, /establishes no due status and authorizes no transfer/);
   assert.doesNotMatch(firstStop.reason, /Succession is due/);
-  assert.deepEqual(hook('antigravity', stopEvent, options), {});
+  assert.deepEqual(await hook('antigravity', stopEvent, options), {});
   assert.equal(report(readChain(chain.root)).countsReport.due, false);
 
-  const resumedPre = hook(
+  const resumedPre = await hook(
     'antigravity',
     { ...root.event, hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 4 },
     options,
   );
   assert.match(resumedPre.injectSteps?.[0]?.systemMessage?.systemMessage ?? '', /turn observation is unverified/);
   assert.deepEqual(
-    hook(
+    await hook(
       'antigravity',
       { ...root.event, hookEventName: 'PreInvocation', invocationNum: 0, initialNumSteps: 4 },
       options,
@@ -1028,11 +1072,11 @@ test('antigravity unverified Stop continues once before PreInvocation and once a
     {},
   );
 
-  const secondStop = hook('antigravity', stopEvent, options);
+  const secondStop = await hook('antigravity', stopEvent, options);
   assert.equal(secondStop.decision, 'continue');
   assert.match(secondStop.reason, /turn observation is unverified/);
   assert.doesNotMatch(secondStop.reason, /Succession is due/);
-  assert.deepEqual(hook('antigravity', stopEvent, options), {});
+  assert.deepEqual(await hook('antigravity', stopEvent, options), {});
   assert.equal(report(readChain(chain.root)).countsReport.due, false);
 });
 
@@ -1189,7 +1233,7 @@ test('antigravity keeps established-count due reminders, CLI exit 3, one Stop co
   assert.deepEqual(turnIds(), established);
 });
 
-test('antigravity with an unverified producer still refuses failed identity, invalid source and wrong roots, and keeps unregistered roots quiet', () => {
+test('antigravity with an unverified producer still refuses failed identity, invalid source and wrong roots, and keeps unregistered roots quiet', async () => {
   const options = (f) => ({ host: f.host, skill: '/skill/SKILL.md' });
   const start = (f, root) =>
     initialize({
@@ -1204,7 +1248,7 @@ test('antigravity with an unverified producer still refuses failed identity, inv
   const unregistered = antigravityRoot(quiet, { version: '9.9.9' });
   for (const hookEventName of ['SessionStart', 'PreInvocation', 'Stop'])
     assert.deepEqual(
-      hook(
+      await hook(
         'antigravity',
         {
           ...unregistered.event,
@@ -1246,7 +1290,7 @@ test('antigravity with an unverified producer still refuses failed identity, inv
   const root = antigravityRoot(f, { version: '9.9.9' });
   const other = antigravityRoot(f, { version: '9.9.9' });
   const chain = start(f, root);
-  const pre = hook(
+  const pre = await hook(
     'antigravity',
     {
       ...root.event,
@@ -1330,4 +1374,393 @@ test('antigravity decodeHookEvent enforces identifier, root-before-event, and St
     reason: 'handoff due',
   });
   assert.deepEqual(normalizedStop?.output('handoff due', false), {});
+});
+
+test('successor CLI resolves a unique same-engine UUID case variant across find, observe, capture, and register while keeping lookup exact', () => {
+  const copilotId = 'ab12cd34-5678-49ab-8cde-0123456789ab';
+  const claudeId = 'cd34ef56-7890-4abc-9def-1234567890cd';
+  const otherCopilotId = 'ab12cd34-5678-49ab-8cde-0123456789ac';
+  const otherClaudeId = 'cd34ef56-7890-4abc-9def-1234567890ce';
+
+  const cases = [
+    {
+      engine: 'copilot',
+      id: copilotId,
+      otherId: otherCopilotId,
+      envKey: 'COPILOT_AGENT_SESSION_ID',
+      setup(caseDir) {
+        const copilotHome = path.join(caseDir, 'copilot-home');
+        const log = path.join(copilotHome, 'session-state', copilotId, 'events.jsonl');
+        fs.mkdirSync(path.dirname(log), { recursive: true });
+        fs.writeFileSync(
+          log,
+          [
+            JSON.stringify({
+              type: 'session.start',
+              id: 's1',
+              parentId: null,
+              timestamp: '2026-12-24T00:00:00.000Z',
+              data: { sessionId: copilotId, version: 1, producer: 'copilot-agent', copilotVersion: '1.0.117' },
+            }),
+            JSON.stringify({
+              type: 'user.message',
+              id: 'u1',
+              parentId: 's1',
+              timestamp: '2026-12-24T00:00:01.000Z',
+              data: { content: 'First prompt', messageId: 'm1', delivery: 'idle' },
+            }),
+          ].join('\n') + '\n',
+        );
+        return {
+          log,
+          extraEnv: { COPILOT_HOME: copilotHome },
+          appendTurn() {
+            fs.appendFileSync(
+              log,
+              `${JSON.stringify({
+                type: 'user.message',
+                id: 'u2',
+                parentId: 'u1',
+                timestamp: '2026-12-24T00:00:02.000Z',
+                data: { content: 'Second prompt', messageId: 'm2', delivery: 'idle' },
+              })}\n`,
+            );
+          },
+        };
+      },
+    },
+    {
+      engine: 'claude',
+      id: claudeId,
+      otherId: otherClaudeId,
+      envKey: 'CLAUDE_CODE_SESSION_ID',
+      setup(caseDir) {
+        const claudeConfig = path.join(caseDir, 'claude-config');
+        const log = path.join(claudeConfig, 'projects', 'demo', `${claudeId}.jsonl`);
+        fs.mkdirSync(path.dirname(log), { recursive: true });
+        fs.writeFileSync(
+          log,
+          `${JSON.stringify({
+            type: 'user',
+            sessionId: claudeId,
+            uuid: 'u1',
+            parentUuid: null,
+            message: { content: 'First prompt' },
+          })}\n`,
+        );
+        return {
+          log,
+          extraEnv: { CLAUDE_CONFIG_DIR: claudeConfig },
+          appendTurn() {
+            fs.appendFileSync(
+              log,
+              `${JSON.stringify({
+                type: 'user',
+                sessionId: claudeId,
+                uuid: 'u2',
+                parentUuid: 'u1',
+                message: { content: 'Second prompt' },
+              })}\n`,
+            );
+          },
+        };
+      },
+    },
+  ];
+
+  for (const spec of cases) {
+    for (const mode of ['env', 'flag']) {
+      const f = fixture();
+      const { extraEnv, appendTurn } = spec.setup(f.dir);
+      const upper = spec.id.toUpperCase();
+      const baseEnv = {
+        ...process.env,
+        HOME: f.host.home,
+        LOCALAPPDATA: f.host.env.LOCALAPPDATA,
+        ...extraEnv,
+      };
+      delete baseEnv.COPILOT_AGENT_SESSION_ID;
+      delete baseEnv.CLAUDE_CODE_SESSION_ID;
+      delete baseEnv.CODEX_THREAD_ID;
+      delete baseEnv.CODEX_SESSION_ID;
+      const runCli = (args, sessionOverride = upper) => {
+        const env = { ...baseEnv };
+        const fullArgs = [helper, ...args, '--engine', spec.engine];
+        if (mode === 'env') env[spec.envKey] = sessionOverride;
+        else fullArgs.push('--session', sessionOverride);
+        return spawnSync(process.execPath, fullArgs, { encoding: 'utf8', env });
+      };
+
+      const inited = runCli([
+        'init',
+        '--workspace',
+        f.workspace,
+        '--task',
+        'Case CLI test',
+        '--storage',
+        'external',
+        '--turns',
+        '9',
+        '--compactions',
+        '3',
+      ]);
+      assert.equal(inited.status, 0, `${spec.engine}/${mode} init: ${inited.stderr}`);
+      const chain = JSON.parse(inited.stdout);
+      assert.equal(chain.owner.session, spec.id, `${spec.engine}/${mode} init must record log spelling`);
+
+      const found = runCli(['find']);
+      assert.equal(found.status, 0, `${spec.engine}/${mode} find: ${found.stderr}`);
+      const foundJson = JSON.parse(found.stdout);
+      assert.equal(foundJson?.root, chain.root, `${spec.engine}/${mode} find must locate chain via uppercase UUID`);
+      assert.equal(foundJson?.owner?.session, spec.id);
+
+      appendTurn();
+      const observed = runCli(['observe', '--root', chain.root]);
+      assert.equal(observed.status, 0, `${spec.engine}/${mode} observe: ${observed.stderr}`);
+      const counts = JSON.parse(fs.readFileSync(path.join(chain.root, 'counts.json'), 'utf8'));
+      assert.deepEqual(
+        counts.sessions.map((s) => [s.session, s.turns.count]),
+        [[spec.id, 2]],
+        `${spec.engine}/${mode} counts must keep recorded spelling`,
+      );
+
+      const captured = runCli(['capture', '--root', chain.root, '--from-line', '1', '--scope', 'Initial task']);
+      assert.equal(captured.status, 0, `${spec.engine}/${mode} capture: ${captured.stderr}`);
+
+      const registered = runCli(['register', '--root', chain.root]);
+      assert.equal(registered.status, 0, `${spec.engine}/${mode} register: ${registered.stderr}`);
+      const pointersDir = path.join(path.dirname(chain.root), 'sessions');
+      assert.deepEqual(
+        fs.readdirSync(pointersDir),
+        [`${spec.engine}-${spec.id}.json`],
+        `${spec.engine}/${mode} register must keep one pointer with recorded spelling`,
+      );
+
+      // Control: another session ID is refused on find/observe/capture/register.
+      const otherFound = runCli(['find'], spec.otherId);
+      assert.equal(otherFound.status, 0, otherFound.stderr);
+      assert.equal(JSON.parse(otherFound.stdout), null);
+      for (const cmd of [
+        ['observe', '--root', chain.root],
+        ['capture', '--root', chain.root, '--from-line', '1', '--scope', 'Other'],
+        ['register', '--root', chain.root],
+      ]) {
+        const denied = runCli(cmd, spec.otherId);
+        assert.equal(denied.status, 1, `${spec.engine}/${mode} ${cmd[0]} must refuse another session`);
+      }
+
+      // Control: exact lookup() does not accept the uppercase variant.
+      const host = { platform: process.platform, home: f.host.home, env: baseEnv };
+      let exactResult = 'threw';
+      try {
+        exactResult = lookup(spec.engine, upper, host);
+      } catch (error) {
+        assert.match(error.message, /invalid session pointer/);
+      }
+      assert.notEqual(
+        exactResult?.root,
+        chain.root,
+        `${spec.engine}/${mode} exact lookup must not match uppercase variant`,
+      );
+    }
+  }
+});
+
+test('recordedParticipant and lookupCaller enforce exact-match-first, UUID-only, ambiguity refusal, and corrupt pointers', (t) => {
+  const lower = '11223344-5566-4777-8888-99aabbccddee';
+  const upper = lower.toUpperCase();
+  const mixed = '11223344-5566-4777-8888-99AABBccddee';
+  const opaque = 'opaque-session-id';
+
+  // Exact match wins even beside a case variant.
+  const withExactAndVariant = {
+    owner: { engine: 'codex', session: lower },
+    transfer: { successor: { engine: 'codex', session: upper } },
+    retired: [{ engine: 'claude', session: lower }],
+  };
+  assert.deepEqual(recordedParticipant(withExactAndVariant, { engine: 'codex', session: lower }), {
+    engine: 'codex',
+    session: lower,
+  });
+  assert.deepEqual(recordedParticipant(withExactAndVariant, { engine: 'codex', session: upper }), {
+    engine: 'codex',
+    session: upper,
+  });
+
+  // Two distinct same-engine UUID case variants without an exact match throw ambiguity.
+  assert.throws(
+    () => recordedParticipant(withExactAndVariant, { engine: 'codex', session: mixed }),
+    /ambiguous|multiple/i,
+  );
+
+  // Unique same-engine UUID case variant resolves for owner, successor, and retired.
+  const uniqueState = {
+    owner: { engine: 'copilot', session: lower },
+    transfer: { successor: { engine: 'antigravity', session: '22334455-6677-4888-8999-aabbccddeeff' } },
+    retired: [{ engine: 'claude', session: '33445566-7788-4999-8aaa-bbccddeeff00' }],
+  };
+  assert.equal(recordedParticipant(uniqueState, { engine: 'copilot', session: upper }).session, lower);
+  assert.equal(
+    recordedParticipant(uniqueState, {
+      engine: 'antigravity',
+      session: '22334455-6677-4888-8999-AABBCCDDEEFF',
+    }).session,
+    '22334455-6677-4888-8999-aabbccddeeff',
+  );
+  assert.equal(
+    recordedParticipant(uniqueState, {
+      engine: 'claude',
+      session: '33445566-7788-4999-8AAA-BBCCDDEEFF00',
+    }).session,
+    '33445566-7788-4999-8aaa-bbccddeeff00',
+  );
+
+  // Non-UUID opaque IDs and other-engine UUIDs stay exact (pass through unchanged).
+  const opaqueState = { owner: { engine: 'antigravity', session: opaque }, retired: [] };
+  assert.equal(
+    recordedParticipant(opaqueState, { engine: 'antigravity', session: opaque.toUpperCase() }).session,
+    opaque.toUpperCase(),
+  );
+  assert.equal(recordedParticipant(uniqueState, { engine: 'codex', session: upper }).session, upper);
+
+  // lookupCaller: disk-independent directory listing tests.
+  const f = fixture();
+  const c = session(f, 'codex', 1, lower);
+  const chain = init(f, c);
+  const recorded = c.session;
+  const recordedUpper = recorded.toUpperCase();
+  const sessionsDir = path.dirname(sessionPointer('codex', recorded, f.host));
+
+  // Unique variant finds chain.
+  assert.equal(lookupCaller('codex', recordedUpper, f.host)?.root, chain.root);
+
+  // Another engine's pointer does not match.
+  assert.equal(lookupCaller('claude', recordedUpper, f.host), null);
+
+  // Non-UUID opaque pointer does not match case variant.
+  const opaquePtr = sessionPointer('antigravity', opaque, f.host);
+  fs.writeFileSync(opaquePtr, JSON.stringify({ engine: 'antigravity', session: opaque, root: chain.root }));
+  let opaqueFound = 'threw';
+  try {
+    opaqueFound = lookupCaller('antigravity', opaque.toUpperCase(), f.host);
+  } catch (error) {
+    assert.match(error.message, /invalid session pointer/);
+  }
+  assert.notEqual(opaqueFound?.root, chain.root);
+
+  // Stub readdirSync to simulate a case-sensitive disk with two variants of the same UUID.
+  const origReaddirSync = fs.readdirSync;
+  t.mock.method(fs, 'readdirSync', (dir, ...args) => {
+    if (String(dir) === sessionsDir) {
+      return [`codex-${recorded}.json`, `codex-${recordedUpper}.json`, `claude-${recorded}.json`];
+    }
+    return Reflect.apply(origReaddirSync, fs, [dir, ...args]);
+  });
+  // Exact match wins even beside a variant.
+  assert.equal(lookupCaller('codex', recorded, f.host)?.root, chain.root);
+  // Two variants without exact match throw ambiguity.
+  assert.throws(() => lookupCaller('codex', mixed, f.host), /ambiguous|multiple/i);
+
+  // Restore readdirSync and verify corrupt pointer reached via case variant is still refused.
+  t.mock.restoreAll();
+  fs.writeFileSync(sessionPointer('codex', recorded, f.host), '{corrupt json');
+  assert.throws(() => lookupCaller('codex', recordedUpper, f.host), /invalid|JSON|Unexpected/i);
+});
+
+test('session pointer lookups list the pointer directory only for a UUID without an exact pointer', (t) => {
+  const f = fixture();
+  const c = session(f, 'codex', 1, '11223344-5566-4777-8888-99aabbccddee');
+  const chain = init(f, c);
+  const pointer = sessionPointer('codex', c.session, f.host);
+  const opaque = 'opaque-session-id';
+  fs.writeFileSync(
+    sessionPointer('antigravity', opaque, f.host),
+    JSON.stringify({ version: 1, engine: 'antigravity', session: opaque, root: chain.root }),
+  );
+
+  const { readdirSync, readFileSync } = fs;
+  let listings = 0;
+  let pointerReads = 0;
+  t.mock.method(fs, 'readdirSync', (dir, ...rest) => {
+    if (dir === path.dirname(pointer)) listings += 1;
+    return Reflect.apply(readdirSync, fs, [dir, ...rest]);
+  });
+  t.mock.method(fs, 'readFileSync', (file, ...rest) => {
+    if (file === pointer) pointerReads += 1;
+    return Reflect.apply(readFileSync, fs, [file, ...rest]);
+  });
+  const during = (find) => {
+    listings = 0;
+    pointerReads = 0;
+    let root;
+    try {
+      root = find()?.root ?? null;
+    } catch (error) {
+      root = error.message;
+    }
+    return { root, listings, pointerReads };
+  };
+
+  assert.deepEqual(
+    during(() => lookupCaller('codex', c.session, f.host)),
+    { root: chain.root, listings: 0, pointerReads: 1 },
+    'exact UUID',
+  );
+  assert.deepEqual(
+    during(() => lookupCaller('antigravity', opaque, f.host)),
+    { root: chain.root, listings: 0, pointerReads: 0 },
+    'existing opaque ID',
+  );
+  assert.deepEqual(
+    during(() => lookupCaller('antigravity', 'missing-session-id', f.host)),
+    { root: null, listings: 0, pointerReads: 0 },
+    'missing opaque ID',
+  );
+
+  // A UUID with no exact pointer still needs the names, whether or not one differs only in case.
+  const missing = during(() => lookupCaller('codex', '99999999-5566-4777-8888-99aabbccddee', f.host));
+  assert.deepEqual([missing.root, missing.listings], [null, 1], 'missing UUID');
+  const variant = during(() => lookupCaller('codex', c.session.toUpperCase(), f.host));
+  assert.deepEqual([variant.root, variant.listings], [chain.root, 1], 'UUID in another case');
+
+  // The exact lookup that hooks use never lists names or accepts another case.
+  const exact = during(() => lookup('codex', c.session.toUpperCase(), f.host));
+  assert.notEqual(exact.root, chain.root, 'hook lookup in another case');
+  assert.equal(exact.listings, 0, 'hook lookup');
+});
+
+test('session pointer lookups name the file for every malformed pointer and keep JSON syntax errors', () => {
+  const f = fixture();
+  const c = session(f, 'codex', 1);
+  const chain = init(f, c);
+  const file = sessionPointer('codex', c.session, f.host);
+  const valid = { version: 1, engine: 'codex', session: c.session, root: chain.root };
+  const malformed = {
+    null: null,
+    array: [],
+    string: 'pointer',
+    'wrong version': { ...valid, version: 2 },
+    'wrong engine': { ...valid, engine: 'claude' },
+    'missing session': { ...valid, session: undefined },
+    'numeric session': { ...valid, session: 7 },
+    'unrelated session': { ...valid, session: crypto.randomUUID() },
+    'missing root': { ...valid, root: undefined },
+    'numeric root': { ...valid, root: 123 },
+    'null root': { ...valid, root: null },
+    'relative root': { ...valid, root: 'successions/chain' },
+  };
+  for (const find of [lookup, lookupCaller]) {
+    for (const [label, value] of Object.entries(malformed)) {
+      fs.writeFileSync(file, JSON.stringify(value));
+      assert.throws(
+        () => find('codex', c.session, f.host),
+        { message: `${file}: invalid session pointer` },
+        `${find.name}, ${label}`,
+      );
+    }
+    fs.writeFileSync(file, '{corrupt json');
+    assert.throws(() => find('codex', c.session, f.host), SyntaxError, find.name);
+    fs.writeFileSync(file, JSON.stringify(valid));
+    assert.equal(find('codex', c.session, f.host).root, chain.root, find.name);
+  }
 });

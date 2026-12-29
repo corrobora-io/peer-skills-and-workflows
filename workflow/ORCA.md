@@ -195,10 +195,10 @@ companion's questions, escalations and `worker_done` reach the host.
   explicit operator choices per field, then compatible `peer-companions` user
   participant defaults when available for the host engine, then the
   Claude/Codex engine fallback (with other unmapped host engines such as
-  Antigravity asking the operator), and then deriving any still-unsupplied
-  model and effort for the selected engine. If any required setting remains
-  unresolved or incompatible, the PC asks the operator before dispatching the
-  RP. When an unmapped host engine has no companion engine choice yet, that
+  Antigravity or Copilot asking the operator), and then deriving any
+  still-unsupplied model and effort for the selected engine. If any required
+  setting remains unresolved or incompatible, the PC asks the operator before
+  dispatching the RP. When an unmapped host engine has no companion engine choice yet, that
   valid engine choice is the sole dependency for local brief finalization
   across any blocked draft, `state.md` and the closing reply (with unsupplied
   model and effort derived once the engine is chosen); reserve live runtime
